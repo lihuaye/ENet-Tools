@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"enet-tools/internal/logs"
 	"enet-tools/internal/model"
 	"enet-tools/internal/probe"
 )
@@ -73,14 +75,22 @@ func (a *app) testNodes(ids []string) {
 			sem <- struct{}{}
 			go func() {
 				defer func() { <-sem; wg.Done() }()
-				d := delay{failed: true}
-				if j.err == nil {
+				d, err := delay{failed: true}, j.err
+				if err == nil {
 					ctx, cancel := context.WithTimeout(context.Background(), delayTimeout)
-					took, err := measureDelay(ctx, j.n, j.via, url)
+					var took time.Duration
+					took, err = measureDelay(ctx, j.n, j.via, url)
 					cancel()
 					if err == nil {
 						d = delay{ms: max(1, int(took/time.Millisecond))}
 					}
+				}
+				// At debug, as Mihomo records its own health checks: a list
+				// of hundreds tested at once would bury the rest.
+				if err != nil {
+					logs.Debugf("测速「%s」失败：%v", j.n.Name, err)
+				} else {
+					logs.Debugf("测速「%s」：%d ms", j.n.Name, d.ms)
 				}
 				c.Post(func() {
 					a.testing.Delete(j.n.ID)
@@ -128,6 +138,11 @@ func (a *app) checkExits(ps ...int) {
 			ctx, cancel := context.WithTimeout(context.Background(), exitTimeout)
 			e, err := lookupExit(ctx, u.url)
 			cancel()
+			if err != nil {
+				logs.Warnf("端口 %d 查询出口 IP 失败：%s", u.port, logs.WithoutURL(err))
+			} else {
+				logs.Infof("端口 %d 的出口：%s", u.port, strings.TrimSpace(e.Country+" "+e.IP))
+			}
 			c.Post(func() {
 				a.exitChecking.Delete(u.port)
 				a.exits.Update(func(m map[int]exit) map[int]exit {

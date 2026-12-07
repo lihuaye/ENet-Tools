@@ -37,13 +37,14 @@ go tool mygo vet .          # 检查界面代码的常见错误
 | 目录 | 内容 |
 |---|---|
 | `main.go` | 入口，只调用 `app.Run()` |
-| `internal/app` | 应用和界面：`app.go`（状态、窗口、存取）、`state.go`（端口启停、导入、订阅更新）、`ui_main.go`（侧栏、顶栏）、`ui_nodes.go`（节点列表、批量）、`ui_ports.go`（端口映射页）、`ui_proxy.go`（转代理、修改、批量弹窗）、`ui_import.go`（添加节点弹窗）、`ui_manual.go`（手动填写、编辑节点）、`ui_qr.go`（二维码识别）、`probe.go`（测速、出口 IP）、`tray.go`（托盘）、`ui_settings.go`（设置）、`ui_kit.go`（色板、主题、公共控件） |
+| `internal/app` | 应用和界面：`app.go`（状态、窗口、存取）、`state.go`（端口启停、导入、订阅更新）、`ui_main.go`（侧栏、顶栏）、`ui_nodes.go`（节点列表、批量）、`ui_ports.go`（端口映射页）、`ui_proxy.go`（转代理、修改、批量弹窗）、`ui_import.go`（添加节点弹窗）、`ui_manual.go`（手动填写、编辑节点）、`ui_qr.go`（二维码识别）、`probe.go`（测速、出口 IP）、`tray.go`（托盘）、`ui_logs.go`（日志页）、`ui_settings.go`（设置）、`ui_kit.go`（色板、主题、公共控件） |
 | `internal/model` | 节点、订阅、映射、设置 |
 | `internal/importer` | 分享链接、base64 订阅、Clash YAML、二维码；节点指纹；订阅更新时的节点匹配 |
 | `internal/protocol` | 手动填写的表单定义：每种协议有哪些字段、何时显示，表单和 Mihomo 配置（含 YAML）之间的转换 |
 | `internal/probe` | 经本地端口查询出口 IP 和所在国家（Cloudflare trace） |
 | `internal/ports` | 端口检查与分配 |
 | `internal/store` | JSON 存储（原子写入、`.bak` 备份） |
+| `internal/logs` | 日志：级别和格式与 Mihomo 相同，写入滚动的日志文件，并保留最近 2000 条给日志页显示 |
 | `internal/engine` | 映射引擎：Mihomo 出站 + 本地 SOCKS5 / HTTP / Mixed 监听；经节点测速 |
 | `mygo.json` | 应用名、标识、版本（`go tool mygo dev` / `build` 读取） |
 

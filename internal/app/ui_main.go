@@ -47,6 +47,7 @@ func (a *app) view() {
 	// A search belongs to one kind of page: going from nodes to ports (or
 	// settings) starts with an empty one; within the node lists it stays.
 	ui.Watch(func() string { return pageKind(a.page.Get()) }, func(_, _ string) { a.query.Set("") })
+	a.followLog()
 	// Where the window shows its material, the root paints nothing, so the
 	// sidebar shows it; the content paints its own background.
 	vib := c.Vibrancy()
@@ -67,6 +68,8 @@ func (a *app) view() {
 					switch kind {
 					case "ports":
 						a.portsPage()
+					case "logs":
+						a.logsPage()
 					case "settings":
 						a.settingsPage()
 					default:
@@ -86,11 +89,11 @@ func (a *app) view() {
 	c.Post(a.reconcile)
 }
 
-// pageKind sorts the sidebar's pages into the three the top bar and the
-// content differ by: the node lists, the ports, and settings.
+// pageKind sorts the sidebar's pages into the four the top bar and the
+// content differ by: the node lists, the ports, the log, and settings.
 func pageKind(page string) string {
 	switch page {
-	case "ports", "settings":
+	case "ports", "logs", "settings":
 		return page
 	}
 	return "nodes"
@@ -171,6 +174,7 @@ func (a *app) sidebar(vib ui.Reader[bool]) {
 						return fmt.Sprintf("%d/%d", on, len(a.maps.Get()))
 					}).Style(countText)
 				})
+				ui.SidebarItem("logs", icLog, "日志")
 			}))
 		}).Label("导航").Style(s.Grow(1), s.Background(s.Transparent))
 		// 设置 sits at the foot, apart from the list above, in a list of its
@@ -236,6 +240,8 @@ func (a *app) title() string {
 		return "单独添加"
 	case "ports":
 		return "端口映射"
+	case "logs":
+		return "日志"
 	case "settings":
 		return "设置"
 	default:
@@ -268,6 +274,8 @@ func (a *app) topBar() {
 				ui.Button("").Label("复制全部").Tooltip("复制所有端口的代理地址，每行一个").Style(labeledButton, s.MarginStart(4)).
 					Disabled(func() bool { return len(a.maps.Get()) == 0 }).
 					OnClick(a.copyAll).Children(withIcon(icCopy, "复制全部"))
+			case "logs":
+				a.logTools()
 			case "settings":
 				ui.Spacer()
 			default:

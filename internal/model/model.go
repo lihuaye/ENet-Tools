@@ -91,6 +91,11 @@ type Settings struct {
 	TestURL   string `json:"testURL"`
 	// Appearance is "system", "light" or "dark".
 	Appearance string `json:"appearance"`
+	// LogLevel is the least that is recorded in the log, under Mihomo's
+	// names for its own log-level: "debug", "info", "warning", "error" or
+	// "silent". Settings saved before there was a log have none, which
+	// reads as "info".
+	LogLevel string `json:"logLevel,omitempty"`
 }
 
 // DefaultSettings are the settings before the user changes any.
@@ -103,5 +108,6 @@ func DefaultSettings() Settings {
 		Autostart:     true,
 		TestURL:       "https://www.gstatic.com/generate_204",
 		Appearance:    "system",
+		LogLevel:      "info",
 	}
 }

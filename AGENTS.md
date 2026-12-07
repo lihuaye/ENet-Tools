@@ -7,7 +7,8 @@ ENet Tools turns proxy nodes (anytls, vless, hysteria2 …) into local SOCKS5 / 
 - **No VPN function.** No TUN, no system proxy, no admin rights. Non-test code must not link a TUN implementation: `go list -deps ./... | grep -E 'sing_tun|sing-tun|listener/tun|/tun$'` lists only `wireguard-go/tun`: in Mihomo's fork it holds just the `Device` interface and its event constants, no code that creates a TUN; Mihomo's WireGuard outbound implements that interface with an in-memory network stack. A plain `grep tun` also matches `tunnel`, `kcptun` and `stun`, which are not TUN.
 - **A port never moves on its own.** A browser profile holds it: a refresh that loses a node, or a port taken at start, marks the mapping; only the user changes its port.
 - **No port beyond this computer without a user name and password.** The engine refuses it; keep it so.
-- **No data file written but through `internal/store`**, which writes atomically and keeps a `.bak`.
+- **No data file written but through `internal/store`**, which writes atomically and keeps a `.bak`. The log is no data file: `internal/logs` appends to it, in the system's directory for logs, not the data directory.
+- **No secret in the log.** Name the node, the port or the subscription; never record a node's config, a port's password or a subscription's address. An error that may quote an address goes through `logs.WithoutURL`.
 
 ## MyGo
 
@@ -19,7 +20,15 @@ Lay out, build, test and release as [egoist/mygo-music](https://github.com/egois
 
 It is **AGPL-3.0**: never copy its code, docs or assets here.
 
-Where we differ, on purpose: `mygo.json` instead of `mygo.config.ts` (no JavaScript runtime); atomic data files; solid text colors at 4.5:1 or more; search in the top bar, per page.
+Where we differ, on purpose: `mygo.json` instead of `mygo.config.ts` (no JavaScript runtime); atomic data files; solid text colors at 4.5:1 or more; search in the top bar, per page; a log of our own, in a file and on a page, where it prints to standard error.
+
+## Log
+
+`internal/logs` works as Mihomo's log does: the levels `debug`, `info`, `warning`, `error` and `silent`, one of them the least recorded (the user's choice, Mihomo's `log-level`), and lines in the form Mihomo prints. Record with `logs.Infof` and its siblings, never `log.Printf` or `fmt.Print`: a packaged app's standard error goes nowhere.
+
+- A connection is recorded as Mihomo's tunnel records its own: made at info, a dial that fails as a warning. What Mihomo itself says is passed on at its level.
+- What the app does to a port or a subscription is info; what the user must fix is a warning or an error; what comes by the hundred (speed tests) is debug.
+- Something that repeats while nothing changes (a port that will not open, tried on every change) is recorded once.
 
 ## Tests
 

@@ -16,6 +16,7 @@ import (
 
 	"enet-tools/internal/engine"
 	"enet-tools/internal/importer"
+	"enet-tools/internal/logs"
 	"enet-tools/internal/model"
 	"enet-tools/internal/ports"
 )
@@ -134,6 +135,10 @@ func upstreams(nodes []model.Node, n model.Node) ([]model.Node, error) {
 // one enabled whose node is there, opens again one whose mapping or node
 // changed, and closes the rest. A port that would not open is tried again
 // on the next call.
+//
+// What changes is recorded: a port opened, with its node; one closed; one
+// that will not open, with why, once, and not again on each call that
+// finds it the same.
 func (a *app) reconcile() {
 	var forget []int
 	defer func() {
@@ -148,11 +153,21 @@ func (a *app) reconcile() {
 		}
 	}()
 	nodes := a.nodes.Peek()
+	before := a.live.Peek()
 	live := map[int]error{}
 	want := map[int]bool{}
+	// lost are the ports whose node left: closed for that, not by the user.
+	lost := map[int]bool{}
+	failed := func(port int, err error) {
+		live[port] = err
+		if was, ok := before[port]; !ok || was == nil || was.Error() != err.Error() {
+			logs.Errorf("端口 %d 无法开启：%v", port, err)
+		}
+	}
 	for _, m := range a.maps.Peek() {
 		n, ok := findNode(nodes, m.NodeID)
 		if !m.Enabled || !ok {
+			lost[m.Port] = m.Enabled
 			continue
 		}
 		want[m.Port] = true
@@ -162,7 +177,7 @@ func (a *app) reconcile() {
 				_ = cur.r.Stop()
 				delete(a.running, m.Port)
 			}
-			live[m.Port] = err
+			failed(m.Port, err)
 			continue
 		}
 		key := runKey(m, n, via)
@@ -176,11 +191,12 @@ func (a *app) reconcile() {
 		}
 		r, err := startPort(m, n, via...)
 		if err != nil {
-			live[m.Port] = err
+			failed(m.Port, err)
 			continue
 		}
 		a.running[m.Port] = runningPort{r, key}
 		live[m.Port] = nil
+		logs.Infof("端口 %d 已开启：%s，%s", m.Port, typeLabel(m.Type), routeNote(m, n, via))
 		// Opened anew, on another node or as another mapping: where it
 		// came out before says nothing now.
 		forget = append(forget, m.Port)
@@ -189,9 +205,28 @@ func (a *app) reconcile() {
 		if !want[p] {
 			_ = cur.r.Stop()
 			delete(a.running, p)
+			if lost[p] {
+				logs.Warnf("端口 %d 已关闭：节点已失效，换一个节点后会重新开启", p)
+			} else {
+				logs.Infof("端口 %d 已关闭", p)
+			}
 		}
 	}
 	a.live.Set(live)
+}
+
+// routeNote says, for the log, which node a port opened on, through which
+// nodes, and that it listens beyond this computer when it does.
+func routeNote(m model.Mapping, n model.Node, via []model.Node) string {
+	note := "节点 "
+	for _, v := range slices.Backward(via) {
+		note += v.Name + " → "
+	}
+	note += n.Name
+	if m.Listen != loopback {
+		note += "，监听局域网"
+	}
+	return note
 }
 
 // taken is the ports mappings hold, but the one at except (0 for none),
@@ -415,16 +450,19 @@ func (a *app) subscribe(name, link string, done func(error)) {
 		body, err := fetchSubscription(context.Background(), link)
 		c.Post(func() {
 			if err != nil {
+				logs.Warnf("订阅「%s」导入失败：%s", name, logs.WithoutURL(err))
 				done(err)
 				return
 			}
 			sub := model.Subscription{ID: importer.NewID(), Name: name, URL: link, UpdatedAt: time.Now()}
 			nodes, errs := importer.Parse(body, sub.ID)
 			if len(nodes) == 0 {
+				logs.Warnf("订阅「%s」导入失败：%v", name, errors.Join(errs...))
 				done(errors.Join(errs...))
 				return
 			}
 			fresh := importer.Refresh(nil, nodes).Nodes
+			logParsed(name, "已导入", len(fresh), errs)
 			a.subs.Update(func(ss []model.Subscription) []model.Subscription { return append(slices.Clone(ss), sub) })
 			a.nodes.Update(func(ns []model.Node) []model.Node { return append(slices.Clone(ns), fresh...) })
 			a.saveNodes()
@@ -452,14 +490,17 @@ func (a *app) refresh(id string) {
 		c.Post(func() {
 			a.refreshing.Delete(id)
 			if err != nil {
+				logs.Warnf("订阅「%s」更新失败：%s", sub.Name, logs.WithoutURL(err))
 				c.Toast(fmt.Sprintf("「%s」更新失败：%v", sub.Name, err))
 				return
 			}
 			fresh, errs := importer.Parse(body, id)
 			if len(fresh) == 0 {
+				logs.Warnf("订阅「%s」更新失败：%v", sub.Name, errors.Join(errs...))
 				c.Toast(fmt.Sprintf("「%s」更新失败：%v", sub.Name, errors.Join(errs...)))
 				return
 			}
+			logParsed(sub.Name, "已更新", len(fresh), errs)
 			var old []model.Node
 			for _, n := range a.nodes.Peek() {
 				if n.Source == id {
@@ -482,6 +523,16 @@ func (a *app) refresh(id string) {
 			c.Toast(refreshNote(sub.Name, r, a.maps.Peek()))
 		})
 	})
+}
+
+// logParsed records a subscription read: how many nodes it gave, and how
+// many of its entries Mihomo would not take. Those are counted, not
+// quoted: what an entry says of itself may be its password.
+func logParsed(name, did string, nodes int, errs []error) {
+	logs.Infof("订阅「%s」%s：%d 个节点", name, did, nodes)
+	if len(errs) > 0 {
+		logs.Warnf("订阅「%s」有 %d 个节点无法识别，已跳过", name, len(errs))
+	}
 }
 
 // replaceSource is nodes with those of source replaced by fresh, where

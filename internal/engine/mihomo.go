@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,19 +23,45 @@ import (
 	"github.com/metacubex/mihomo/listener/socks"
 	"github.com/metacubex/mihomo/log"
 
+	"enet-tools/internal/logs"
 	"enet-tools/internal/model"
 )
 
 // Mihomo is the Engine on mihomo.
 type Mihomo struct{}
 
-var quiet sync.Once
+var ownLog sync.Once
 
-// NewMihomo returns the engine. mihomo logs at debug level to stdout from
-// its start, process-wide; the engine keeps it to warnings.
+// NewMihomo returns the engine. mihomo prints its log to stdout from its
+// start, process-wide, where a packaged app shows nothing: the engine
+// stops that and passes what mihomo says on to the app's log, each line at
+// the level mihomo gave it.
 func NewMihomo() *Mihomo {
-	quiet.Do(func() { log.SetLevel(log.WARNING) })
+	ownLog.Do(func() {
+		log.SetLevel(log.SILENT)
+		// Subscribed before anything is said, and read for as long as the
+		// app runs: mihomo waits on a subscriber that stops reading.
+		said := log.Subscribe()
+		go func() {
+			for e := range said {
+				logs.Logf(levelOf(e.LogLevel), "%s", e.Payload)
+			}
+		}()
+	})
 	return &Mihomo{}
+}
+
+// levelOf is mihomo's level as the app's log names it.
+func levelOf(l log.LogLevel) logs.Level {
+	switch l {
+	case log.DEBUG:
+		return logs.Debug
+	case log.WARNING:
+		return logs.Warning
+	case log.ERROR:
+		return logs.Error
+	}
+	return logs.Info
 }
 
 // Start opens m's port, forwarding through n, itself reached through via.
@@ -50,7 +77,7 @@ func (*Mihomo) Start(m model.Mapping, n model.Node, via ...model.Node) (Running,
 	if err != nil {
 		return nil, err
 	}
-	t := &tunnel{proxy: proxy, chain: chain, conns: map[net.Conn]struct{}{}}
+	t := &tunnel{proxy: proxy, chain: chain, using: route(n, via), conns: map[net.Conn]struct{}{}}
 
 	var users []auth.AuthUser
 	if m.Auth != nil {
@@ -113,6 +140,16 @@ func chainOf(n model.Node, via []model.Node) (C.Proxy, []C.Proxy, error) {
 	return chain[len(chain)-1], chain, nil
 }
 
+// route names the nodes a port's traffic passes, in the order it passes
+// them: the farthest upstream first, n last.
+func route(n model.Node, via []model.Node) string {
+	names := make([]string, 0, len(via)+1)
+	for _, v := range slices.Backward(via) {
+		names = append(names, v.Name)
+	}
+	return strings.Join(append(names, n.Name), " → ")
+}
+
 type running struct {
 	ln     C.Listener
 	tunnel *tunnel
@@ -138,6 +175,9 @@ type tunnel struct {
 	// chain is every proxy made for the port, proxy's upstreams first,
 	// which close with it.
 	chain []C.Proxy
+	// using is what the log calls the way out: the node, after the nodes
+	// it is reached through.
+	using string
 
 	mu     sync.Mutex
 	conns  map[net.Conn]struct{}
@@ -168,6 +208,12 @@ func (t *tunnel) untrack(c net.Conn) {
 	t.mu.Unlock()
 }
 
+func (t *tunnel) stopped() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.closed
+}
+
 // closeAll ends every connection: a listener closing leaves those it
 // accepted open.
 func (t *tunnel) closeAll() {
@@ -180,9 +226,19 @@ func (t *tunnel) closeAll() {
 	t.mu.Unlock()
 }
 
+// source is where a connection comes from, with the port it came in by
+// where mihomo's own log names the program: the port is what tells one
+// browser profile's connections from another's.
+func source(metadata *C.Metadata) string {
+	return fmt.Sprintf("%s(端口 %d)", metadata.SourceAddress(), metadata.InPort)
+}
+
 // HandleTCPConn relays one accepted connection through the node. The
 // destination is passed on as the browser gave it: a domain stays a domain,
 // resolved by the node's end, never here.
+//
+// Each connection is recorded as mihomo's tunnel records its own: where it
+// goes and by which node at info, a dial that fails as a warning.
 func (t *tunnel) HandleTCPConn(conn net.Conn, metadata *C.Metadata) {
 	defer conn.Close()
 	if !t.track(conn) {
@@ -190,12 +246,17 @@ func (t *tunnel) HandleTCPConn(conn net.Conn, metadata *C.Metadata) {
 	}
 	defer t.untrack(conn)
 	if !metadata.Valid() {
+		logs.Warnf("[Metadata] not valid: %#v", metadata)
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), C.DefaultTCPTimeout)
 	defer cancel()
 	remote, err := t.proxy.DialContext(ctx, metadata)
 	if err != nil {
+		// A port stopped while it dials fails for no fault of its node.
+		if !t.stopped() {
+			logs.Warnf("[TCP] dial %s %s --> %s error: %s", t.using, source(metadata), metadata.RemoteAddress(), err)
+		}
 		return
 	}
 	if !t.track(remote) {
@@ -203,6 +264,7 @@ func (t *tunnel) HandleTCPConn(conn net.Conn, metadata *C.Metadata) {
 		return
 	}
 	defer t.untrack(remote)
+	logs.Infof("[TCP] %s --> %s using %s", source(metadata), metadata.RemoteAddress(), t.using)
 	// Outbounds that shake hands on their first write (vless, trojan …)
 	// would wait forever on a server that speaks first: give them what the
 	// client sent within a moment, or an empty write, as mihomo's tunnel does.

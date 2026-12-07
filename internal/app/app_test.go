@@ -158,7 +158,7 @@ func TestPagesBuild(t *testing.T) {
 		a.maps.Set([]model.Mapping{{Port: 20001, Type: model.Mixed, NodeID: a.nodes.Peek()[0].ID, Listen: loopback, Enabled: true},
 			{Port: 20002, Type: model.HTTP, NodeID: "gone", Listen: loopback, Enabled: true}})
 		tt := ui.NewTesterWith(a.view, 1180, 740, ui.TesterOptions{Dark: dark})
-		for _, page := range []string{"all", "s1", "mapped", "manual", "ports", "settings"} {
+		for _, page := range []string{"all", "s1", "mapped", "manual", "ports", "logs", "settings"} {
 			a.page.Set(page)
 			tt.Frame()
 			frame(t, tt, fmt.Sprintf("page-%s-dark-%v", page, dark))

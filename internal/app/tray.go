@@ -2,9 +2,10 @@ package app
 
 import (
 	_ "embed"
-	"log"
 
 	"github.com/egoist/mygo"
+
+	"enet-tools/internal/logs"
 )
 
 // trayIcon is a plug, black on clear: macOS tints it for the menu bar.
@@ -42,7 +43,7 @@ func (a *app) keepInTray() {
 	})
 	if err != nil {
 		// Without a tray, closing the window would leave no way back.
-		log.Printf("enet: no tray icon: %v", err)
+		logs.Warnf("托盘图标无法显示，关闭窗口时不再隐藏到托盘：%v", err)
 		off()
 	}
 }

@@ -5,7 +5,9 @@ package app
 
 import (
 	"fmt"
-	"log"
+	"io"
+	"os"
+	"path/filepath"
 	"runtime"
 	"sync"
 
@@ -14,6 +16,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"enet-tools/internal/engine"
+	"enet-tools/internal/logs"
 	"enet-tools/internal/model"
 	"enet-tools/internal/store"
 )
@@ -44,6 +47,10 @@ type app struct {
 	testing      *ui.Set[string]
 	exits        *ui.Signal[map[int]exit]
 	exitChecking *ui.Set[int]
+	// logLines is the log's last entries, as the log page lists them, and
+	// logDir where its file is; "" when it has none, as under tests.
+	logLines *ui.Signal[[]logs.Entry]
+	logDir   string
 
 	// page is the sidebar's choice: all, mapped, manual, a subscription's
 	// ID, ports or settings.
@@ -86,6 +93,7 @@ func newApp() *app {
 		testing:      ui.NewSet[string](),
 		exits:        ui.NewSignalFunc(map[int]exit{}, nil),
 		exitChecking: ui.NewSet[int](),
+		logLines:     ui.NewSignalFunc[[]logs.Entry](nil, nil),
 		page:         ui.NewSignal("all"),
 		query:        ui.NewSignal(""),
 		batch:        ui.NewSignal(false),
@@ -120,8 +128,13 @@ func Run() error {
 	a := newApp()
 	mygo.App.OnSecondInstance(func([]string, string) { a.show() })
 	mygo.App.WhenReady(func() {
-		if err := a.load(); err != nil {
-			log.Printf("enet: %v", err)
+		err := a.load()
+		// The level first: at silent, nothing is written at all.
+		logs.Default().SetLevel(logs.ParseLevel(a.settings.Peek().LogLevel))
+		_ = a.openLog() // open for as long as the app runs
+		logs.Infof("%s %s 已启动", mygo.App.Name(), mygo.App.Version())
+		if err != nil {
+			logs.Errorf("读取数据失败：%v", err)
 		}
 		// The window opens in the appearance the user chose, not the
 		// system's first.
@@ -209,8 +222,44 @@ func (a *app) saveSettings() {
 
 func (a *app) report(err error) {
 	if err != nil {
+		logs.Errorf("保存失败：%v", err)
 		ui.Current().Toast("保存失败：" + err.Error())
 	}
+}
+
+// The log's file: logKeep files before it are kept beside it, each up to
+// logMax, so the log takes 15 MB at most.
+const (
+	logName = "enet.log"
+	logMax  = 5 << 20
+	logKeep = 2
+)
+
+// logEcho is where the log is written beside its file: standard error,
+// which `mygo dev` shows and a packaged app sends nowhere. Tests swap it.
+var logEcho io.Writer = os.Stderr
+
+// openLog has the log written to its file, in the system's directory for
+// logs (beside MyGo's crash.log), and to logEcho, until the function it
+// returns is called.
+func (a *app) openLog() (closeLog func()) {
+	l := logs.Default()
+	unecho := l.AddOutput(logEcho)
+	dir, err := mygo.App.Path(mygo.PathLogs)
+	if err == nil {
+		var f *logs.File
+		if f, err = logs.OpenFile(filepath.Join(dir, logName), logMax, logKeep); err == nil {
+			unfile := l.AddOutput(f)
+			a.logDir = dir
+			return func() {
+				unecho()
+				unfile()
+				_ = f.Close()
+			}
+		}
+	}
+	logs.Errorf("日志文件无法写入：%v", err)
+	return unecho
 }
 
 // startPort opens a mapping's port; tests swap it for one that opens nothing.
@@ -218,5 +267,6 @@ var startPort = func(m model.Mapping, n model.Node, via ...model.Node) (engine.R
 	return mihomo().Start(m, n, via...)
 }
 
-// mihomo is made on first use: making it quiets Mihomo's log, once.
+// mihomo is made on first use: making it takes Mihomo's log into the
+// app's, once.
 var mihomo = sync.OnceValue(engine.NewMihomo)
