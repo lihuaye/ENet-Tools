@@ -6,31 +6,105 @@ package app
 import (
 	"fmt"
 	"log"
+	"runtime"
+	"sync"
 
 	"github.com/egoist/mygo"
 	_ "github.com/egoist/mygo/locales/zh-Hans" // MyGo's own strings in Chinese
 	"github.com/egoist/mygo/ui"
 
+	"enet-tools/internal/engine"
 	"enet-tools/internal/model"
 	"enet-tools/internal/store"
 )
 
 // app is the application's state. What the views show lives in signals,
 // which they bind to; work done off the main thread comes back through
-// Window.Update.
+// Context.Post.
 type app struct {
-	win      *mygo.Window
-	store    *store.Store
-	settings model.Settings
+	win *mygo.Window
+	// store writes the data files; nil under tests, which write nothing.
+	store *store.Store
+
+	settings *ui.Signal[model.Settings]
+	subs     *ui.Signal[[]model.Subscription]
+	nodes    *ui.Signal[[]model.Node]
+	maps     *ui.Signal[[]model.Mapping]
+	// live holds each port the engine was asked to open: nil while it
+	// listens, else what kept it from listening.
+	live *ui.Signal[map[int]error]
+	// running is the ports open, by port; only the main thread touches it.
+	running map[int]runningPort
+	// refreshing holds the subscriptions being fetched.
+	refreshing *ui.Set[string]
+
+	// page is the sidebar's choice: all, mapped, manual, a subscription's
+	// ID, ports or settings.
+	page  *ui.Signal[string]
+	query *ui.Signal[string]
+	// batch shows the check boxes, and sel holds the nodes checked.
+	batch *ui.Signal[bool]
+	sel   *ui.Set[string]
+	// open holds whether each of the sidebar's sections is expanded.
+	open [3]*ui.Signal[bool]
+
+	// The dialogs: adding nodes (on its tab), a port for a node (its ID),
+	// a port changed (its number), ports for the nodes checked.
+	adding     *ui.Signal[bool]
+	addTab     *ui.Signal[int]
+	proxying   *ui.Signal[string]
+	editing    *ui.Signal[int]
+	batchProxy *ui.Signal[bool]
+
+	// flagCodes draws a node's leading flag as its country's two letters:
+	// Windows' fonts have no flag glyphs.
+	flagCodes bool
+}
+
+func newApp() *app {
+	a := &app{
+		settings:   ui.NewSignal(model.DefaultSettings()),
+		subs:       ui.NewSignalFunc[[]model.Subscription](nil, nil),
+		nodes:      ui.NewSignalFunc[[]model.Node](nil, nil),
+		maps:       ui.NewSignalFunc[[]model.Mapping](nil, nil),
+		live:       ui.NewSignalFunc(map[int]error{}, nil),
+		running:    map[int]runningPort{},
+		refreshing: ui.NewSet[string](),
+		page:       ui.NewSignal("all"),
+		query:      ui.NewSignal(""),
+		batch:      ui.NewSignal(false),
+		sel:        ui.NewSet[string](),
+		adding:     ui.NewSignal(false),
+		addTab:     ui.NewSignal(0),
+		proxying:   ui.NewSignal(""),
+		editing:    ui.NewSignal(0),
+		batchProxy: ui.NewSignal(false),
+		flagCodes:  runtime.GOOS == "windows",
+	}
+	for i := range a.open {
+		a.open[i] = ui.NewSignal(true)
+	}
+	return a
 }
 
 // Run starts the application and returns once it quits.
 func Run() error {
+	// Two copies would fight over the same ports and data files: a second
+	// one hands over to the first and quits.
+	if !mygo.App.RequestSingleInstanceLock() {
+		return nil
+	}
 	// The app is written in Chinese: MyGo's controls say their own strings
 	// in it, and Han characters take Chinese glyphs on a Windows set to
 	// another locale.
 	mygo.App.SetLanguages("zh-Hans")
-	a := &app{settings: model.DefaultSettings()}
+	a := newApp()
+	mygo.App.OnSecondInstance(func([]string, string) {
+		if a.win != nil {
+			a.win.Show()
+			a.win.Focus()
+		}
+	})
 	mygo.App.WhenReady(func() {
 		if err := a.load(); err != nil {
 			log.Printf("enet: %v", err)
@@ -61,7 +135,8 @@ func Run() error {
 	return mygo.App.Run()
 }
 
-// load opens the data directory and reads the settings.
+// load opens the data directory and reads what is in it. Without
+// Autostart the ports wait for the user: they load stopped.
 func (a *app) load() error {
 	dir, err := mygo.App.Path(mygo.PathUserData)
 	if err != nil {
@@ -70,10 +145,60 @@ func (a *app) load() error {
 	if a.store, err = store.Open(dir); err != nil {
 		return err
 	}
-	s, err := a.store.LoadSettings()
+	st, err := a.store.LoadSettings()
 	if err != nil {
 		return err
 	}
-	a.settings = s
+	ns, err := a.store.LoadNodes()
+	if err != nil {
+		return err
+	}
+	ms, err := a.store.LoadMappings()
+	if err != nil {
+		return err
+	}
+	if !st.Autostart {
+		for i := range ms {
+			ms[i].Enabled = false
+		}
+	}
+	a.settings.Set(st)
+	a.subs.Set(ns.Subscriptions)
+	a.nodes.Set(ns.Nodes)
+	a.maps.Set(ms)
 	return nil
 }
+
+// The data files, written after each change. A write that fails says so;
+// what is on screen stays as the user left it.
+func (a *app) saveNodes() {
+	if a.store != nil {
+		a.report(a.store.SaveNodes(store.Nodes{Subscriptions: a.subs.Peek(), Nodes: a.nodes.Peek()}))
+	}
+}
+
+func (a *app) saveMappings() {
+	if a.store != nil {
+		a.report(a.store.SaveMappings(a.maps.Peek()))
+	}
+}
+
+func (a *app) saveSettings() {
+	if a.store != nil {
+		a.report(a.store.SaveSettings(a.settings.Peek()))
+	}
+}
+
+func (a *app) report(err error) {
+	if err != nil {
+		ui.Current().Toast("保存失败：" + err.Error())
+	}
+}
+
+// startPort opens a mapping's port; tests swap it for one that opens nothing.
+var startPort = func(m model.Mapping, n model.Node) (engine.Running, error) {
+	return mihomo().Start(m, n)
+}
+
+// mihomo is made on first use: making it quiets Mihomo's log, once.
+var mihomo = sync.OnceValue(engine.NewMihomo)

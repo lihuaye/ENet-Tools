@@ -110,7 +110,7 @@ func run(args []string) error {
 		return err
 	}
 	defer r.Stop()
-	fmt.Printf("%s  →  %s（%s %s:%d）\n按 Ctrl+C 停止\n", proxyURL(m, r.Addr()), n.Name, n.Proto, n.Server, n.Port)
+	fmt.Printf("%s  →  %s（%s %s:%d）\n按 Ctrl+C 停止\n", m.URL(r.Addr()), n.Name, n.Proto, n.Server, n.Port)
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 	<-stop
@@ -158,17 +158,4 @@ func pick(nodes []model.Node, index int) (model.Node, error) {
 		return model.Node{}, fmt.Errorf("没有第 %d 个节点（共 %d 个）", index, len(nodes))
 	}
 	return nodes[index-1], nil
-}
-
-// proxyURL is what to give a fingerprint browser for m listening at addr.
-func proxyURL(m model.Mapping, addr string) string {
-	scheme := "socks5"
-	if m.Type == model.HTTP {
-		scheme = "http"
-	}
-	cred := ""
-	if m.Auth != nil {
-		cred = m.Auth.User + ":" + m.Auth.Pass + "@"
-	}
-	return scheme + "://" + cred + addr
 }

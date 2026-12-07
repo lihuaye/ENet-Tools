@@ -21,7 +21,7 @@ AdsPower 等指纹浏览器的代理设置只支持 SOCKS5、HTTP 这类常见�
 | 步骤 | 内容 | 状态 |
 |---|---|---|
 | 1 | 项目骨架（结构参考 [egoist/mygo-music](https://github.com/egoist/mygo-music)）和核心层：解析、端口分配、存储、Mihomo 映射引擎、命令行 | ✅ |
-| 2 | 界面（MyGo 原生 UI） | 未开始 |
+| 2 | 界面（MyGo 原生 UI）：节点列表、订阅导入与更新、粘贴链接、转为代理（含批量）、端口映射页、设置已完成；手动填写节点待做 | 进行中 |
 | 3 | 测速、出口 IP、二维码识别、托盘 | 未开始 |
 | 4 | 打包、自动更新 | 未开始 |
 
@@ -39,7 +39,7 @@ bin/enet run -listen 0.0.0.0 -user ads -pass 密码 'anytls://…'   # 局域网
 ## 开发
 
 ```bash
-go tool mygo dev            # 运行开发版（目前是空窗口，界面在第 2 步）
+go tool mygo dev            # 运行开发版
 CGO_ENABLED=0 go test ./...
 go tool mygo vet .          # 检查界面代码的常见错误
 ```
@@ -47,7 +47,7 @@ go tool mygo vet .          # 检查界面代码的常见错误
 | 目录 | 内容 |
 |---|---|
 | `main.go` | 入口，只调用 `app.Run()` |
-| `internal/app` | 应用和界面：`app.go`（状态、窗口）、`ui_main.go`（窗口骨架）、`ui_kit.go`（色板、主题） |
+| `internal/app` | 应用和界面：`app.go`（状态、窗口、存取）、`state.go`（端口启停、导入、订阅更新）、`ui_main.go`（侧栏、顶栏）、`ui_nodes.go`（节点列表、批量）、`ui_ports.go`（端口映射页）、`ui_proxy.go`（转代理、修改、批量弹窗）、`ui_import.go`（添加节点弹窗）、`ui_settings.go`（设置）、`ui_kit.go`（色板、主题、公共控件） |
 | `internal/model` | 节点、订阅、映射、设置 |
 | `internal/importer` | 分享链接、base64 订阅、Clash YAML；节点指纹；订阅更新时的节点匹配 |
 | `internal/ports` | 端口检查与分配 |
@@ -60,4 +60,4 @@ go tool mygo vet .          # 检查界面代码的常见错误
 
 ## 许可证
 
-尚未确定。项目链接了 [Mihomo](https://github.com/MetaCubeX/mihomo)（GPL-3.0），发布时需要遵守 GPL-3.0。
+[GPL-3.0](LICENSE)。程序链接了同样以 GPL-3.0 发布的 [Mihomo](https://github.com/MetaCubeX/mihomo)，所以整个程序也以 GPL-3.0 开源。
