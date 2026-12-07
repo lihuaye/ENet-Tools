@@ -1,0 +1,15 @@
+{
+  "name": "ENet Tools",
+  "slug": "enet-tools",
+  "identifier": "dev.enettools.app",
+  "version": "0.1.0",
+  "out": "build",
+  "macos": {
+    "minimumSystemVersion": "13.0"
+  },
+  "linux": {
+    "comment": "把代理节点转成本地 SOCKS5 / HTTP 端口，供指纹浏览器使用",
+    "categories": ["Network", "Utility"],
+    "webview": false
+  }
+}

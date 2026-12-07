@@ -1,0 +1,26 @@
+# Local tooling, not part of the project
+.DS_Store
+.claude/
+skills-lock.json
+# Agent skills: only MyGo's own maintenance skill, as mygo-music keeps it
+# (go tool mygo install-skills writes it; run again after upgrading MyGo)
+.agents/*
+!.agents/skills/
+.agents/skills/*
+!.agents/skills/mygo-maintenance/
+.idea/
+.vscode/
+
+# Kept locally, out of the repository: feasibility spikes (their own modules
+# and large binaries), design docs and UI prototypes
+research/
+docs/
+prototype/
+
+# Build output and test artifacts (mygo dev builds into .mygo/, mygo build into build/)
+/bin/
+/build/
+/.mygo/
+*.test
+*.out
+testdata/frames/
