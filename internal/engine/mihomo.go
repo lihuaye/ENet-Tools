@@ -2,13 +2,11 @@ package engine
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"net"
 	"slices"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/metacubex/mihomo/adapter"
@@ -77,7 +75,7 @@ func (*Mihomo) Start(m model.Mapping, n model.Node, via ...model.Node) (Running,
 	}
 	if err != nil {
 		t.closeProxies()
-		if errors.Is(err, syscall.EADDRINUSE) {
+		if addrInUse(err) {
 			return nil, fmt.Errorf("%w：%s", ErrPortInUse, addr)
 		}
 		return nil, err

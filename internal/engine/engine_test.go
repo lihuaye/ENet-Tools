@@ -116,8 +116,9 @@ func startNodes(t *testing.T, website string) map[string]farEnd {
 		{"anytls", func() (listener, error) {
 			return inbound.NewAnyTLS(&inbound.AnyTLSOption{BaseOption: base("anytls"), Users: map[string]string{"u": "any-pass"}, Certificate: cert, PrivateKey: key})
 		}, func(p int) map[string]any {
-			// A host name, which the node's own address is resolved from here.
-			return map[string]any{"name": "anytls", "type": "anytls", "server": "localhost", "port": p, "password": "any-pass", "sni": "localhost", "skip-cert-verify": true}
+			// The server's address, not localhost: a runner may resolve that
+			// to ::1 first, where the server does not listen.
+			return map[string]any{"name": "anytls", "type": "anytls", "server": "127.0.0.1", "port": p, "password": "any-pass", "sni": "localhost", "skip-cert-verify": true}
 		}},
 		{"trojan", func() (listener, error) {
 			return inbound.NewTrojan(&inbound.TrojanOption{BaseOption: base("trojan"), Users: []inbound.TrojanUser{{Password: "trojan-pass"}}, Certificate: cert, PrivateKey: key})
