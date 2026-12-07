@@ -27,6 +27,7 @@ Where we differ, on purpose: `mygo.json` instead of `mygo.config.ts` (no JavaScr
 `internal/logs` works as Mihomo's log does: the levels `debug`, `info`, `warning`, `error` and `silent`, one of them the least recorded (the user's choice, Mihomo's `log-level`), and lines in the form Mihomo prints. Record with `logs.Infof` and its siblings, never `log.Printf` or `fmt.Print`: a packaged app's standard error goes nowhere.
 
 - A connection is recorded as Mihomo's tunnel records its own: made at info, a dial that fails as a warning. What Mihomo itself says is passed on at its level.
+- A connection that ends with nothing come back is recorded too, which Mihomo's tunnel does not do: with most protocols it is the only sign of a destination the node could not reach. A warning when the node's side ended it, info when the client gave up, nothing for a connection the client sent nothing on (browsers open those ahead of need).
 - What the app does to a port or a subscription is info; what the user must fix is a warning or an error; what comes by the hundred (speed tests) is debug.
 - Something that repeats while nothing changes (a port that will not open, tried on every change) is recorded once.
 

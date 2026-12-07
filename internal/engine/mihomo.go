@@ -2,12 +2,15 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"net"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/metacubex/mihomo/adapter"
@@ -22,6 +25,9 @@ import (
 	"github.com/metacubex/mihomo/listener/mixed"
 	"github.com/metacubex/mihomo/listener/socks"
 	"github.com/metacubex/mihomo/log"
+	"github.com/metacubex/sing/common"
+	"github.com/metacubex/sing/common/bufio"
+	"github.com/metacubex/sing/common/network"
 
 	"enet-tools/internal/logs"
 	"enet-tools/internal/model"
@@ -238,7 +244,9 @@ func source(metadata *C.Metadata) string {
 // resolved by the node's end, never here.
 //
 // Each connection is recorded as mihomo's tunnel records its own: where it
-// goes and by which node at info, a dial that fails as a warning.
+// goes and by which node at info, a dial that fails as a warning. One
+// that ends with nothing come back for what the client sent is recorded
+// too (silent), which mihomo's tunnel does not do.
 func (t *tunnel) HandleTCPConn(conn net.Conn, metadata *C.Metadata) {
 	defer conn.Close()
 	if !t.track(conn) {
@@ -264,7 +272,10 @@ func (t *tunnel) HandleTCPConn(conn net.Conn, metadata *C.Metadata) {
 		return
 	}
 	defer t.untrack(remote)
+	made := time.Now()
 	logs.Infof("[TCP] %s --> %s using %s", source(metadata), metadata.RemoteAddress(), t.using)
+	var client net.Conn = conn
+	sent := false // whether the client's first words went to the node already
 	// Outbounds that shake hands on their first write (vless, trojan …)
 	// would wait forever on a server that speaks first: give them what the
 	// client sent within a moment, or an empty write, as mihomo's tunnel does.
@@ -276,13 +287,157 @@ func (t *tunnel) HandleTCPConn(conn net.Conn, metadata *C.Metadata) {
 		buf, _ := bc.Peek(bc.Buffered())
 		if _, err := remote.Write(buf); err != nil {
 			remote.Close()
+			// The handshake put off until now is the dial's last step.
+			if !t.stopped() {
+				logs.Warnf("[TCP] dial %s %s --> %s error: %s", t.using, source(metadata), metadata.RemoteAddress(), err)
+			}
 			return
 		}
 		_, _ = bc.Discard(len(buf))
-		N.Relay(bc, remote)
+		client, sent = bc, len(buf) > 0
+	}
+	t.silent(metadata, relay(client, remote, sent), time.Since(made))
+}
+
+// relayed is how a relay went.
+type relayed struct {
+	// sent says the client sent something, and down how much came back.
+	sent bool
+	down int64
+	// byNode says the node's side was the first to end, and err what
+	// ended it when that was more than its closing.
+	byNode bool
+	err    error
+}
+
+// relay copies both ways between a client and its node until both are
+// done, as mihomo's N.Relay does, by the same copies and the same
+// half-close, and tells how it went, which N.Relay does not. sent says
+// the client's first words went to the node already.
+//
+// What the client sends first is read here rather than by the copy, which
+// counts only what it could pass on: a node that closes before the
+// client's first words reach it has still been sent them.
+func relay(client, remote net.Conn, sent bool) relayed {
+	defer func() {
+		_ = client.Close()
+		_ = remote.Close()
+	}()
+	// A side that ends closes the other's writing, which ends the other
+	// copy in its turn: the first to return is the side that ended.
+	const fromClient, fromNode = 1, 2
+	var ended atomic.Int32
+	// Set by the copy from the node, and read once it is done.
+	var (
+		down    int64
+		nodeErr error // what ended the node's side, if it ended first
+	)
+	done := make(chan struct{})
+	go func() {
+		n, err := bufio.Copy(client, remote)
+		if ended.CompareAndSwap(0, fromNode) {
+			nodeErr = err
+		}
+		down = n
+		finish(client, err)
+		close(done)
+	}()
+	var err error
+	more := true // whether the client may send on
+	// refused says the node would not take the client's first words: its
+	// side ending, whether or not the other copy has seen that yet.
+	refused := false
+	if !sent {
+		b := firstWords.Get().(*[]byte)
+		n, rerr := client.Read(*b)
+		if n > 0 {
+			sent = true
+			if _, err = remote.Write((*b)[:n]); err != nil {
+				refused = true
+			}
+		}
+		firstWords.Put(b)
+		if rerr != nil {
+			more = false
+			if err == nil && rerr != io.EOF {
+				err = rerr
+			}
+		}
+	}
+	if more && err == nil {
+		_, err = bufio.Copy(remote, client)
+	}
+	if !refused {
+		ended.CompareAndSwap(0, fromClient)
+	}
+	finish(remote, err)
+	<-done
+	r := relayed{sent: sent, down: down}
+	switch {
+	case ended.Load() == fromNode:
+		r.byNode, r.err = true, nodeErr
+	case refused:
+		r.byNode, r.err = true, err
+	}
+	if closing(r.err) {
+		r.err = nil
+	}
+	return r
+}
+
+// closing reports whether err is a side closing rather than something
+// going wrong with it. Streams of some protocols (AnyTLS's) say that their
+// far end closed with the error of a connection closed here.
+func closing(err error) bool {
+	return err == nil || errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed) || errors.Is(err, io.ErrClosedPipe)
+}
+
+// firstWords are buffers for what a client sends first: a TLS hello or a
+// request's head, most of them, which fit; the copy reads what does not.
+var firstWords = sync.Pool{New: func() any { b := make([]byte, 4096); return &b }}
+
+// finish ends the writing to c after a copy into it: its write half alone
+// when the copy ended cleanly and c can close one half, all of it otherwise.
+func finish(c net.Conn, err error) {
+	if w, ok := common.Cast[network.WriteCloser](c); ok && err == nil {
+		_ = w.CloseWrite()
 		return
 	}
-	N.Relay(conn, remote)
+	_ = c.Close()
+}
+
+// silent records a connection that ended with nothing come back: the node
+// was reached, and what lay behind it was not. With most protocols a
+// destination that does not resolve, refuses or is blocked shows no other
+// way: the node takes the connection and then closes it, or never answers.
+//
+// The node's side ending it, after the client sent something or with an
+// error of its own, is a warning. The client ending it after it sent
+// something is info: it may have given up on a destination that never
+// answered, or changed its mind a moment after asking. A connection the
+// client sent nothing on, as a browser opens ahead of need and closes or
+// lets lapse unused, is not recorded.
+func (t *tunnel) silent(metadata *C.Metadata, r relayed, took time.Duration) {
+	if r.down > 0 || t.stopped() || !r.sent && (!r.byNode || r.err == nil) {
+		return
+	}
+	where := fmt.Sprintf("[TCP] %s --> %s using %s", source(metadata), metadata.RemoteAddress(), t.using)
+	switch {
+	case r.byNode && r.err != nil:
+		logs.Warnf("%s：远端未返回数据就断开（%s）：%s", where, lasted(took), r.err)
+	case r.byNode:
+		logs.Warnf("%s：远端未返回数据就断开（%s）", where, lasted(took))
+	default:
+		logs.Infof("%s：未等到远端返回数据，客户端已断开（%s）", where, lasted(took))
+	}
+}
+
+// lasted is how long a connection was open, as the log says it.
+func lasted(d time.Duration) string {
+	if d < time.Second {
+		return fmt.Sprintf("%d ms", d.Milliseconds())
+	}
+	return fmt.Sprintf("%.1f 秒", d.Seconds())
 }
 
 // HandleUDPPacket drops UDP: browsers send what they need over TCP, and

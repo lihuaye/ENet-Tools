@@ -1,9 +1,12 @@
 package engine_test
 
 import (
+	"bufio"
 	"fmt"
+	"io"
 	"maps"
 	"net"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -131,5 +134,170 @@ func TestPassesOnMihomoLog(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatalf("mihomo's lines did not come: %q", texts(from))
 		}
+	}
+}
+
+// waitLogged waits, not long, for an entry recorded after from, at level,
+// that holds part: what a connection's end records comes after the client
+// has seen it end.
+func waitLogged(t *testing.T, from uint64, level logs.Level, part string) {
+	t.Helper()
+	came := make(chan struct{}, 64)
+	defer logs.Default().OnChange(func() {
+		select {
+		case came <- struct{}{}:
+		default:
+		}
+	})()
+	for {
+		if _, ok := since(from, level, part); ok {
+			return
+		}
+		select {
+		case <-came:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("no %s entry with %q in %q", level, part, texts(from))
+		}
+	}
+}
+
+// quietHost is a destination that takes connections and never answers. It
+// tells, on heard, each time something reaches it on one, and on ended
+// each time one is over.
+func quietHost(t *testing.T) (addr string, heard, ended <-chan struct{}) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	got, over := make(chan struct{}, 16), make(chan struct{}, 16)
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				if n, _ := c.Read(make([]byte, 64)); n > 0 {
+					got <- struct{}{}
+					_, _ = io.Copy(io.Discard, c)
+				}
+				over <- struct{}{}
+			}()
+		}
+	}()
+	return ln.Addr().String(), got, over
+}
+
+// await waits, not long, for what ch tells.
+func await(t *testing.T, ch <-chan struct{}, what string) {
+	t.Helper()
+	select {
+	case <-ch:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("%s: not in 5 s", what)
+	}
+}
+
+// connect opens a connection to dest through an HTTP proxy's CONNECT, as a
+// browser does for HTTPS, and returns it once the proxy has agreed.
+func connect(t *testing.T, proxyAddr, dest string) net.Conn {
+	t.Helper()
+	c, err := net.DialTimeout("tcp", proxyAddr, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = c.SetDeadline(time.Now().Add(10 * time.Second))
+	fmt.Fprintf(c, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", dest, dest)
+	resp, err := http.ReadResponse(bufio.NewReader(c), &http.Request{Method: http.MethodConnect})
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("CONNECT %s: %v, %v", dest, resp, err)
+	}
+	return c
+}
+
+// A connection that ends with nothing come back for what the client sent
+// is recorded. Tried on a real port, a request for a host that does not
+// exist left only "… using 节点" in the log, as a page that loads does:
+// the node was reached, so no dial failed, and what failed behind it went
+// unsaid. The node's side ending it is a warning; the client giving up on
+// a destination that never answers is info; a connection the client sent
+// nothing on, as browsers open ahead of need, is not recorded, nor is one
+// that got an answer.
+//
+// An unused connection the node closed was recorded at first, on AnyTLS:
+// its streams say their far end closed with an error, which read as the
+// node failing.
+func TestRecordsConnectionsWithNoAnswer(t *testing.T) {
+	addr, page := website(t)
+	nodes := startNodes(t, addr)
+	e := engine.NewMihomo()
+	quiet, heard, ended := quietHost(t)
+	// ss sends on at once; vless shakes hands on its first write, which the
+	// engine makes for it with what the client sent first.
+	for _, proto := range []string{"ss", "vless", "anytls"} {
+		t.Run(proto, func(t *testing.T) {
+			n := nodes[proto].node
+			n.Name = "东京 01"
+			r := start(t, e, model.Mapping{Type: model.Mixed}, n)
+			_, port, _ := net.SplitHostPort(r.Addr())
+			noAnswer := func(from uint64) (n int) {
+				for _, line := range texts(from) {
+					if strings.Contains(line, "远端") {
+						n++
+					}
+				}
+				return n
+			}
+
+			// Nothing listens there: the node's far end closes at once.
+			from := mark()
+			if _, err := via("socks5://"+r.Addr(), "http://127.0.0.1:1/"); err == nil {
+				t.Fatal("a request to a closed port got an answer")
+			}
+			waitLogged(t, from, logs.Warning, fmt.Sprintf("(端口 %s) --> 127.0.0.1:1 using 东京 01：远端未返回数据就断开（", port))
+
+			// Opened to where nothing listens and left unused, for the
+			// node's side to close.
+			start := mark()
+			unused := connect(t, r.Addr(), "127.0.0.1:2")
+
+			// Opened, nothing sent, closed; then opened, a hello sent that
+			// is never answered, closed.
+			from = mark()
+			connect(t, r.Addr(), quiet).Close()
+			await(t, ended, "the unused connection ending at its far end")
+			c := connect(t, r.Addr(), quiet)
+			fmt.Fprint(c, "hello")
+			// Closed once the hello got there, as a browser that waited
+			// for its answer gives up.
+			await(t, heard, "the hello reaching its far end")
+			c.Close()
+			await(t, ended, "the connection ending at its far end")
+			waitLogged(t, from, logs.Info, fmt.Sprintf("(端口 %s) --> %s using 东京 01：未等到远端返回数据，客户端已断开（", port, quiet))
+			if got := noAnswer(from); got != 1 {
+				t.Errorf("%d entries for two connections, one of them unused: %q", got, texts(from))
+			}
+
+			// One that is answered says nothing of the kind, nor does the
+			// one left unused, over before the next is recorded.
+			from = mark()
+			unused.Close()
+			if _, err := via("socks5://"+r.Addr(), page); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := via("socks5://"+r.Addr(), "http://127.0.0.1:1/"); err == nil {
+				t.Fatal("a request to a closed port got an answer")
+			}
+			waitLogged(t, from, logs.Warning, "--> 127.0.0.1:1 using")
+			if got := noAnswer(from); got != 1 {
+				t.Errorf("%d entries, for one connection answered, one not and one unused: %q", got, texts(from))
+			}
+			if e, ok := since(start, logs.Warning, "--> 127.0.0.1:2 using"); ok {
+				t.Errorf("the unused connection the node closed is recorded: %q", e.Text)
+			}
+		})
 	}
 }
