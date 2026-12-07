@@ -191,6 +191,31 @@ func quietHost(t *testing.T) (addr string, heard, ended <-chan struct{}) {
 	return ln.Addr().String(), got, over
 }
 
+// rudeHost is a destination that takes a connection, waits for what it is
+// sent, and hangs up without a word: a site that would not answer, as its
+// visitor sees it once the request got there.
+func rudeHost(t *testing.T) (addr string) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				_, _ = c.Read(make([]byte, 4096))
+				c.Close()
+			}()
+		}
+	}()
+	return ln.Addr().String()
+}
+
 // await waits, not long, for what ch tells.
 func await(t *testing.T, ch <-chan struct{}, what string) {
 	t.Helper()
@@ -230,11 +255,19 @@ func connect(t *testing.T, proxyAddr, dest string) net.Conn {
 // An unused connection the node closed was recorded at first, on AnyTLS:
 // its streams say their far end closed with an error, which read as the
 // node failing.
+//
+// The destination that will not answer hangs up after it is sent
+// something, not before. This test asked for a port nothing listens on,
+// and failed on a Linux runner: AnyTLS names the destination as its stream
+// opens, so the far end could refuse and close before the client had sent
+// its request, and a connection the client sent nothing on is rightly not
+// recorded.
 func TestRecordsConnectionsWithNoAnswer(t *testing.T) {
 	addr, page := website(t)
 	nodes := startNodes(t, addr)
 	e := engine.NewMihomo()
 	quiet, heard, ended := quietHost(t)
+	rude := rudeHost(t)
 	// ss sends on at once; vless shakes hands on its first write, which the
 	// engine makes for it with what the client sent first.
 	for _, proto := range []string{"ss", "vless", "anytls"} {
@@ -252,12 +285,13 @@ func TestRecordsConnectionsWithNoAnswer(t *testing.T) {
 				return n
 			}
 
-			// Nothing listens there: the node's far end closes at once.
+			// The request gets there and is hung up on: the node's side
+			// closes with nothing come back.
 			from := mark()
-			if _, err := via("socks5://"+r.Addr(), "http://127.0.0.1:1/"); err == nil {
-				t.Fatal("a request to a closed port got an answer")
+			if _, err := via("socks5://"+r.Addr(), "http://"+rude+"/"); err == nil {
+				t.Fatal("a request that was hung up on got an answer")
 			}
-			waitLogged(t, from, logs.Warning, fmt.Sprintf("(端口 %s) --> 127.0.0.1:1 using 东京 01：远端未返回数据就断开（", port))
+			waitLogged(t, from, logs.Warning, fmt.Sprintf("(端口 %s) --> %s using 东京 01：远端未返回数据就断开（", port, rude))
 
 			// Opened to where nothing listens and left unused, for the
 			// node's side to close.
@@ -288,10 +322,10 @@ func TestRecordsConnectionsWithNoAnswer(t *testing.T) {
 			if _, err := via("socks5://"+r.Addr(), page); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := via("socks5://"+r.Addr(), "http://127.0.0.1:1/"); err == nil {
-				t.Fatal("a request to a closed port got an answer")
+			if _, err := via("socks5://"+r.Addr(), "http://"+rude+"/"); err == nil {
+				t.Fatal("a request that was hung up on got an answer")
 			}
-			waitLogged(t, from, logs.Warning, "--> 127.0.0.1:1 using")
+			waitLogged(t, from, logs.Warning, "--> "+rude+" using")
 			if got := noAnswer(from); got != 1 {
 				t.Errorf("%d entries, for one connection answered, one not and one unused: %q", got, texts(from))
 			}

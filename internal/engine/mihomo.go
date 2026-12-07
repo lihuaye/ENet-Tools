@@ -416,7 +416,11 @@ func finish(c net.Conn, err error) {
 // something is info: it may have given up on a destination that never
 // answered, or changed its mind a moment after asking. A connection the
 // client sent nothing on, as a browser opens ahead of need and closes or
-// lets lapse unused, is not recorded.
+// lets lapse unused, is not recorded. Nor is one the node's side ends
+// before the client's first words are read: whether it would have sent
+// any is not known. That takes a node that answers faster than the client
+// sends, as one on this computer, with a protocol that names the
+// destination as it connects (AnyTLS).
 func (t *tunnel) silent(metadata *C.Metadata, r relayed, took time.Duration) {
 	if r.down > 0 || t.stopped() || !r.sent && (!r.byNode || r.err == nil) {
 		return
