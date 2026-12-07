@@ -26,7 +26,8 @@ func swap[T any](p *T, v T) func() {
 // fakeEngine opens nothing: it records which ports are open, and on what.
 type fakeEngine struct {
 	open map[int]model.Node
-	fail map[int]error // ports that will not open, and why
+	via  map[int][]model.Node // what each open port's node is reached through
+	fail map[int]error        // ports that will not open, and why
 }
 
 type fakeRunning struct {
@@ -37,7 +38,7 @@ type fakeRunning struct {
 func (r fakeRunning) Addr() string { return fmt.Sprintf("127.0.0.1:%d", r.port) }
 func (r fakeRunning) Stop() error  { delete(r.e.open, r.port); return nil }
 
-func (e *fakeEngine) start(m model.Mapping, n model.Node) (engine.Running, error) {
+func (e *fakeEngine) start(m model.Mapping, n model.Node, via ...model.Node) (engine.Running, error) {
 	if err := e.fail[m.Port]; err != nil {
 		return nil, err
 	}
@@ -45,13 +46,14 @@ func (e *fakeEngine) start(m model.Mapping, n model.Node) (engine.Running, error
 		return nil, engine.ErrPortInUse
 	}
 	e.open[m.Port] = n
+	e.via[m.Port] = via
 	return fakeRunning{e, m.Port}, nil
 }
 
 // fakes swaps the engine and the port probe (busy are the ports other
 // programs hold) and returns the engine, and what puts them back.
 func fakes(busy ...int) (*fakeEngine, func()) {
-	e := &fakeEngine{open: map[int]model.Node{}, fail: map[int]error{}}
+	e := &fakeEngine{open: map[int]model.Node{}, via: map[int][]model.Node{}, fail: map[int]error{}}
 	undoStart := swap(&startPort, e.start)
 	undoProbe := swap(&probePort, func(port int) error {
 		if slices.Contains(busy, port) {

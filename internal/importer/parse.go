@@ -93,6 +93,12 @@ func isClashYAML(text []byte) bool {
 }
 
 // nodeOf checks a proxy mapping with mihomo and makes a node of it.
+// FromConfig makes a node of a mihomo proxy config (one typed in, or
+// edited as YAML), checked by mihomo as Parse checks each.
+func FromConfig(m map[string]any, source string) (model.Node, error) {
+	return nodeOf(m, source)
+}
+
 func nodeOf(m map[string]any, source string) (model.Node, error) {
 	name, _ := m["name"].(string)
 	p, err := adapter.ParseProxy(m)
@@ -137,10 +143,14 @@ var fingerprintKeys = []string{
 }
 
 // Fingerprint is a short digest of what a node is regardless of its name.
+// A network of tcp is the default spelled out, and counts as none.
 func Fingerprint(m map[string]any) string {
 	var parts []string
 	for _, k := range fingerprintKeys {
 		if v, ok := lookup(m, k); ok {
+			if k == "network" && v == "tcp" {
+				continue
+			}
 			parts = append(parts, k+"="+canonical(v))
 		}
 	}

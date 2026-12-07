@@ -12,11 +12,11 @@ import (
 	"enet-tools/internal/model"
 )
 
-// The tabs of the dialog that adds nodes. QR codes and the form for
-// typing a node in come in later steps.
+// The tabs of the dialog that adds nodes. QR codes come in a later step.
 const (
 	tabSubscription = iota
 	tabPaste
+	tabManual
 )
 
 func (a *app) openAdd(tab int) {
@@ -29,10 +29,16 @@ var errorText = s.Of(s.FontSize(12.5), s.TextColor(pal.err), s.MaxWidth(460))
 // addDialog adds nodes: a subscription's, or links pasted.
 func (a *app) addDialog() {
 	ui.Dialog(a.adding, func(panel ui.Element) {
-		panel.Style(s.Width(520))
+		// The form for typing a node in needs the room.
+		panel.Style(s.Dynamic(func() s.Attr {
+			if a.addTab.Get() == tabManual {
+				return s.Of(s.Width(600), s.MaxWidth(640))
+			}
+			return s.Width(520)
+		}))
 		ui.Text("添加节点").Style(dialogTitle)
-		ui.Tabs(a.addTab, "订阅链接", "粘贴链接").Label("添加方式")
-		ui.TabPanels(a.addTab, a.subscriptionTab, a.pasteTab).Style(s.Width(s.Fill))
+		ui.Tabs(a.addTab, "订阅链接", "粘贴链接", "手动填写").Label("添加方式")
+		ui.TabPanels(a.addTab, a.subscriptionTab, a.pasteTab, a.manualTab).Style(s.Width(s.Fill))
 	})
 }
 

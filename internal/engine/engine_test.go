@@ -347,3 +347,39 @@ func TestLANNeedsAuth(t *testing.T) {
 	}
 	r.Stop()
 }
+
+// A node reached through an upstream connects to its server through that
+// upstream (an airport's node in front of a residential proxy), and its
+// own far end still resolves the host; a dialer-proxy left in a config,
+// which names a proxy of mihomo's own, is not followed.
+func TestForwardsThroughChain(t *testing.T) {
+	addr, page := website(t)
+	_, port, _ := net.SplitHostPort(addr)
+	want := "hello " + target + ":" + port
+	nodes := startNodes(t, addr)
+	last, first := nodes["trojan"], nodes["ss"]
+	last.node.Config["dialer-proxy"] = "an airport's group"
+	e := engine.NewMihomo()
+
+	r, err := e.Start(model.Mapping{Type: model.Mixed, Listen: "127.0.0.1"}, last.node, first.node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Stop()
+	if got, err := via("socks5://"+r.Addr(), page); err != nil || got != want {
+		t.Fatalf("%q, %v; want %q", got, err, want)
+	}
+	server := fmt.Sprint(last.node.Config["port"])
+	var reached bool
+	for _, m := range first.srv.hosts() {
+		reached = reached || fmt.Sprint(m.DstPort) == server
+	}
+	if !reached {
+		t.Errorf("the upstream was asked for %v, not the trojan server's port %s", first.srv.hosts(), server)
+	}
+	for _, m := range last.srv.hosts() {
+		if m.Host != target {
+			t.Errorf("the far end was asked for %+v", m)
+		}
+	}
+}

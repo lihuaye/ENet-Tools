@@ -72,6 +72,7 @@ func (a *app) view() {
 	a.proxyDialog()
 	a.editDialog()
 	a.batchDialog()
+	a.editNodeDialog()
 	// The ports open once the window is up, outside the view's making,
 	// which only reads.
 	c.Post(a.reconcile)

@@ -18,7 +18,6 @@ docs/
 prototype/
 
 # Build output and test artifacts (mygo dev builds into .mygo/, mygo build into build/)
-/bin/
 /build/
 /.mygo/
 *.test

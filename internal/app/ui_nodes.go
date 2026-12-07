@@ -187,6 +187,7 @@ func (a *app) nodeMenu(menu *ui.Menu, n model.Node) {
 	}
 	if n.Source == model.SourceManual {
 		menu.Separator()
+		menu.Item("编辑节点…").OnClick(func() { a.editingNode.Set(n.ID) })
 		menu.Item("删除节点").Danger().OnClick(func() { a.removeNode(n.ID) })
 	}
 }
@@ -323,13 +324,15 @@ func (a *app) emptyView() {
 					}
 				})
 			case page == "all":
-				emptyState("还没有节点", "导入机场的订阅链接，或者粘贴单个节点的分享链接。", func() {
+				emptyState("还没有节点", "导入机场的订阅链接，粘贴单个节点的分享链接，或者手动填写。", func() {
 					ui.PrimaryButton("导入订阅").OnClick(func() { a.openAdd(tabSubscription) })
 					ui.Button("粘贴链接").OnClick(func() { a.openAdd(tabPaste) })
+					ui.Button("手动填写").OnClick(func() { a.openAdd(tabManual) })
 				})
 			case page == model.SourceManual:
-				emptyState("还没有单独添加的节点", "粘贴分享链接添加的节点会放在这里，订阅更新不会影响它们。", func() {
+				emptyState("还没有单独添加的节点", "粘贴分享链接或手动填写的节点会放在这里，订阅更新不会影响它们。", func() {
 					ui.Button("粘贴链接").OnClick(func() { a.openAdd(tabPaste) })
+					ui.Button("手动填写").OnClick(func() { a.openAdd(tabManual) })
 				})
 			case page == "mapped":
 				emptyState("还没有转为代理的节点", "在节点列表里点「＋ 转为代理」，就能得到一个填给 AdsPower 的本地端口。", func() {

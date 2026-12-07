@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"net"
+	"slices"
 	"sync"
 	"syscall"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/metacubex/mihomo/adapter/inbound"
 	N "github.com/metacubex/mihomo/common/net"
 	"github.com/metacubex/mihomo/component/auth"
+	"github.com/metacubex/mihomo/component/proxydialer"
 	C "github.com/metacubex/mihomo/constant"
 	authStore "github.com/metacubex/mihomo/listener/auth"
 	LC "github.com/metacubex/mihomo/listener/config"
@@ -37,8 +39,8 @@ func NewMihomo() *Mihomo {
 	return &Mihomo{}
 }
 
-// Start opens m's port, forwarding through n.
-func (*Mihomo) Start(m model.Mapping, n model.Node) (Running, error) {
+// Start opens m's port, forwarding through n, itself reached through via.
+func (*Mihomo) Start(m model.Mapping, n model.Node, via ...model.Node) (Running, error) {
 	if !m.Type.Valid() {
 		return nil, fmt.Errorf("未知的代理类型 %q", m.Type)
 	}
@@ -46,12 +48,11 @@ func (*Mihomo) Start(m model.Mapping, n model.Node) (Running, error) {
 	if err != nil {
 		return nil, err
 	}
-	// mihomo may write into the mapping it is given: a copy keeps the node's.
-	proxy, err := adapter.ParseProxy(maps.Clone(n.Config))
+	proxy, chain, err := chainOf(n, via)
 	if err != nil {
-		return nil, fmt.Errorf("节点「%s」无法使用：%w", n.Name, err)
+		return nil, err
 	}
-	t := &tunnel{proxy: proxy, conns: map[net.Conn]struct{}{}}
+	t := &tunnel{proxy: proxy, chain: chain, conns: map[net.Conn]struct{}{}}
 
 	var users []auth.AuthUser
 	if m.Auth != nil {
@@ -75,13 +76,43 @@ func (*Mihomo) Start(m model.Mapping, n model.Node) (Running, error) {
 		ln, err = mhttp.NewWithConfig(cfg, lc, t, adds...)
 	}
 	if err != nil {
-		_ = proxy.Close()
+		t.closeProxies()
 		if errors.Is(err, syscall.EADDRINUSE) {
 			return nil, fmt.Errorf("%w：%s", ErrPortInUse, addr)
 		}
 		return nil, err
 	}
 	return &running{ln: ln, tunnel: t}, nil
+}
+
+// chainOf makes n's proxy, dialing its server through via: the farthest
+// upstream dials directly, each nearer one through the one after it. A
+// dialer-proxy in a config names a proxy of mihomo's own tunnel, which the
+// engine has none of: the upstream comes from via, or not at all.
+func chainOf(n model.Node, via []model.Node) (C.Proxy, []C.Proxy, error) {
+	order := slices.Clone(via)
+	slices.Reverse(order)
+	order = append(order, n)
+	var chain []C.Proxy
+	for i, x := range order {
+		// mihomo may write into the mapping it is given: a copy keeps the
+		// node's.
+		cfg := maps.Clone(x.Config)
+		delete(cfg, "dialer-proxy")
+		var opts []adapter.ProxyOption
+		if i > 0 {
+			opts = append(opts, adapter.WithDialerForAPI(proxydialer.New(chain[i-1], false)))
+		}
+		p, err := adapter.ParseProxy(cfg, opts...)
+		if err != nil {
+			for _, c := range chain {
+				_ = c.Close()
+			}
+			return nil, nil, fmt.Errorf("节点「%s」无法使用：%w", x.Name, err)
+		}
+		chain = append(chain, p)
+	}
+	return chain[len(chain)-1], chain, nil
 }
 
 type running struct {
@@ -97,7 +128,7 @@ func (r *running) Stop() error {
 	r.once.Do(func() {
 		err = r.ln.Close()
 		r.tunnel.closeAll()
-		_ = r.tunnel.proxy.Close()
+		r.tunnel.closeProxies()
 	})
 	return err
 }
@@ -106,6 +137,9 @@ func (r *running) Stop() error {
 // dials it through the one node, with none of mihomo's rules in between.
 type tunnel struct {
 	proxy C.Proxy
+	// chain is every proxy made for the port, proxy's upstreams first,
+	// which close with it.
+	chain []C.Proxy
 
 	mu     sync.Mutex
 	conns  map[net.Conn]struct{}
@@ -113,6 +147,12 @@ type tunnel struct {
 }
 
 var _ C.Tunnel = (*tunnel)(nil)
+
+func (t *tunnel) closeProxies() {
+	for _, p := range t.chain {
+		_ = p.Close()
+	}
+}
 
 func (t *tunnel) track(c net.Conn) bool {
 	t.mu.Lock()

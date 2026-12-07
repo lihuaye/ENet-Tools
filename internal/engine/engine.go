@@ -24,8 +24,10 @@ var (
 
 // Engine starts mappings.
 type Engine interface {
-	// Start opens m's port and forwards what comes in through n.
-	Start(m model.Mapping, n model.Node) (Running, error)
+	// Start opens m's port and forwards what comes in through n. via are
+	// the nodes n is reached through, nearest first: n's upstream, then
+	// that one's, and so on.
+	Start(m model.Mapping, n model.Node, via ...model.Node) (Running, error)
 }
 
 // Running is a mapping open.

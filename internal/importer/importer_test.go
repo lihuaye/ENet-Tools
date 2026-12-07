@@ -215,3 +215,17 @@ func TestFetch(t *testing.T) {
 		t.Errorf("a 410 gave %v", err)
 	}
 }
+
+// A network of tcp spelled out is the default left out: a node typed in a
+// form and the same node from a link are one node.
+func TestFingerprintTCPIsDefault(t *testing.T) {
+	a := map[string]any{"type": "vless", "server": "a.example.com", "port": 443, "uuid": "u"}
+	b := map[string]any{"type": "vless", "server": "a.example.com", "port": 443, "uuid": "u", "network": "tcp"}
+	if Fingerprint(a) != Fingerprint(b) {
+		t.Error("network: tcp makes another node")
+	}
+	b["network"] = "ws"
+	if Fingerprint(a) == Fingerprint(b) {
+		t.Error("network: ws is the same node")
+	}
+}

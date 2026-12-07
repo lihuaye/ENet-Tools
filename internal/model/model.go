@@ -29,6 +29,10 @@ type Node struct {
 	// Fingerprint is what the node is regardless of its name: protocol,
 	// address, credentials and transport. A refresh matches nodes by it.
 	Fingerprint string `json:"fingerprint"`
+	// Upstream is the ID of the node this one is reached through (a chain:
+	// an airport's node, then a residential SOCKS5 behind it), "" to reach
+	// its server directly.
+	Upstream string `json:"upstream,omitempty"`
 }
 
 // Subscription is an airport's subscription link.

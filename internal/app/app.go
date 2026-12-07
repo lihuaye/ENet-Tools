@@ -50,11 +50,13 @@ type app struct {
 
 	// The dialogs: adding nodes (on its tab), a port for a node (its ID),
 	// a port changed (its number), ports for the nodes checked.
-	adding     *ui.Signal[bool]
-	addTab     *ui.Signal[int]
-	proxying   *ui.Signal[string]
-	editing    *ui.Signal[int]
-	batchProxy *ui.Signal[bool]
+	adding   *ui.Signal[bool]
+	addTab   *ui.Signal[int]
+	proxying *ui.Signal[string]
+	editing  *ui.Signal[int]
+	// editingNode is the node added on its own being changed, by ID.
+	editingNode *ui.Signal[string]
+	batchProxy  *ui.Signal[bool]
 
 	// flagCodes draws a node's leading flag as its country's two letters:
 	// Windows' fonts have no flag glyphs.
@@ -63,23 +65,24 @@ type app struct {
 
 func newApp() *app {
 	a := &app{
-		settings:   ui.NewSignal(model.DefaultSettings()),
-		subs:       ui.NewSignalFunc[[]model.Subscription](nil, nil),
-		nodes:      ui.NewSignalFunc[[]model.Node](nil, nil),
-		maps:       ui.NewSignalFunc[[]model.Mapping](nil, nil),
-		live:       ui.NewSignalFunc(map[int]error{}, nil),
-		running:    map[int]runningPort{},
-		refreshing: ui.NewSet[string](),
-		page:       ui.NewSignal("all"),
-		query:      ui.NewSignal(""),
-		batch:      ui.NewSignal(false),
-		sel:        ui.NewSet[string](),
-		adding:     ui.NewSignal(false),
-		addTab:     ui.NewSignal(0),
-		proxying:   ui.NewSignal(""),
-		editing:    ui.NewSignal(0),
-		batchProxy: ui.NewSignal(false),
-		flagCodes:  runtime.GOOS == "windows",
+		settings:    ui.NewSignal(model.DefaultSettings()),
+		subs:        ui.NewSignalFunc[[]model.Subscription](nil, nil),
+		nodes:       ui.NewSignalFunc[[]model.Node](nil, nil),
+		maps:        ui.NewSignalFunc[[]model.Mapping](nil, nil),
+		live:        ui.NewSignalFunc(map[int]error{}, nil),
+		running:     map[int]runningPort{},
+		refreshing:  ui.NewSet[string](),
+		page:        ui.NewSignal("all"),
+		query:       ui.NewSignal(""),
+		batch:       ui.NewSignal(false),
+		sel:         ui.NewSet[string](),
+		adding:      ui.NewSignal(false),
+		addTab:      ui.NewSignal(0),
+		proxying:    ui.NewSignal(""),
+		editing:     ui.NewSignal(0),
+		editingNode: ui.NewSignal(""),
+		batchProxy:  ui.NewSignal(false),
+		flagCodes:   runtime.GOOS == "windows",
 	}
 	for i := range a.open {
 		a.open[i] = ui.NewSignal(true)
@@ -196,8 +199,8 @@ func (a *app) report(err error) {
 }
 
 // startPort opens a mapping's port; tests swap it for one that opens nothing.
-var startPort = func(m model.Mapping, n model.Node) (engine.Running, error) {
-	return mihomo().Start(m, n)
+var startPort = func(m model.Mapping, n model.Node, via ...model.Node) (engine.Running, error) {
+	return mihomo().Start(m, n, via...)
 }
 
 // mihomo is made on first use: making it quiets Mihomo's log, once.

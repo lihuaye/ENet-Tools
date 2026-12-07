@@ -98,12 +98,35 @@ type runningPort struct {
 	key string
 }
 
-func runKey(m model.Mapping, n model.Node) string {
+func runKey(m model.Mapping, n model.Node, via []model.Node) string {
+	cs := []map[string]any{n.Config}
+	for _, v := range via {
+		cs = append(cs, v.Config)
+	}
 	b, _ := json.Marshal(struct {
 		M model.Mapping
-		C map[string]any
-	}{m, n.Config})
+		C []map[string]any
+	}{m, cs})
 	return string(b)
+}
+
+// errUpstream is a node whose upstream is gone, or leads back to itself.
+var errUpstream = errors.New("前置节点已失效")
+
+// upstreams are the nodes n is reached through, nearest first.
+func upstreams(nodes []model.Node, n model.Node) ([]model.Node, error) {
+	var via []model.Node
+	seen := map[string]bool{n.ID: true}
+	for id := n.Upstream; id != ""; {
+		up, ok := findNode(nodes, id)
+		if !ok || seen[id] {
+			return nil, errUpstream
+		}
+		seen[id] = true
+		via = append(via, up)
+		id = up.Upstream
+	}
+	return via, nil
 }
 
 // reconcile brings the ports open in step with the mappings: it opens each
@@ -120,7 +143,16 @@ func (a *app) reconcile() {
 			continue
 		}
 		want[m.Port] = true
-		key := runKey(m, n)
+		via, err := upstreams(nodes, n)
+		if err != nil {
+			if cur, ok := a.running[m.Port]; ok {
+				_ = cur.r.Stop()
+				delete(a.running, m.Port)
+			}
+			live[m.Port] = err
+			continue
+		}
+		key := runKey(m, n, via)
 		if cur, ok := a.running[m.Port]; ok {
 			if cur.key == key {
 				live[m.Port] = nil
@@ -129,7 +161,7 @@ func (a *app) reconcile() {
 			_ = cur.r.Stop()
 			delete(a.running, m.Port)
 		}
-		r, err := startPort(m, n)
+		r, err := startPort(m, n, via...)
 		if err != nil {
 			live[m.Port] = err
 			continue

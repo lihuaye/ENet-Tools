@@ -19,7 +19,7 @@ Lay out, build, test and release as [egoist/mygo-music](https://github.com/egois
 
 It is **AGPL-3.0**: never copy its code, docs or assets here.
 
-Where we differ, on purpose: `cmd/enet` (a CLI for troubleshooting nodes); `mygo.json` instead of `mygo.config.ts` (no JavaScript runtime); atomic data files; solid text colors at 4.5:1 or more; search in the top bar, per page.
+Where we differ, on purpose: `mygo.json` instead of `mygo.config.ts` (no JavaScript runtime); atomic data files; solid text colors at 4.5:1 or more; search in the top bar, per page.
 
 ## Tests
 
@@ -55,4 +55,4 @@ go vet ./... && go tool mygo vet . && CGO_ENABLED=0 go test ./...
 
 ## Build
 
-`go tool mygo dev` runs the app. `go build -tags no_easytier,no_zerotier ./cmd/enet` builds the CLI; the tags drop Mihomo parts we never use (about 11 MB). `mygo build` has no flag for tags: pass them through `GOFLAGS` when packaging, not verified yet.
+`go tool mygo dev` runs the app. Build it with the tags `no_easytier,no_zerotier`, which drop Mihomo parts we never use (about 11 MB). `mygo build` has no flag for tags: pass them through `GOFLAGS` when packaging, not verified yet.
