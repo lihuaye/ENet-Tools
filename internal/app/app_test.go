@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -62,7 +63,8 @@ func fakes(busy ...int) (*fakeEngine, func()) {
 		return nil
 	})
 	undoHost := swap(&hostFor, func(string) string { return loopback })
-	return e, func() { undoStart(); undoProbe(); undoHost() }
+	undoLook := swap(&setAppearance, func(string) {})
+	return e, func() { undoStart(); undoProbe(); undoHost(); undoLook() }
 }
 
 // nodesOf reads share links as a subscription (or the user, for
@@ -140,6 +142,45 @@ func TestPagesBuild(t *testing.T) {
 		}
 		if w := tt.OwnedWrites(); len(w) > 0 {
 			t.Errorf("dark %v: signals written where views only read, at %v", dark, w)
+		}
+		tt.Close()
+		undo()
+	}
+}
+
+// Folding a sidebar section moves what is below it up smoothly, as its
+// items shrink away, and opening it moves it back; under reduced motion
+// it moves at once.
+func TestSidebarSectionFolds(t *testing.T) {
+	for _, reduced := range []bool{false, true} {
+		_, undo := fakes()
+		a := newApp()
+		a.subs.Set([]model.Subscription{{ID: "s1", Name: "机场 A", URL: "https://a.example.com/sub"}})
+		tt := tester(a)
+		tt.SetReduceMotion(reduced)
+		y := func() float32 {
+			r, ok := tt.Find("代理")
+			if !ok {
+				t.Fatal("no 代理 section")
+			}
+			return r.Y
+		}
+		open := y()
+		must(t, tt.Click("节点"))
+		tt.Advance(60 * time.Millisecond)
+		mid := y()
+		tt.Advance(time.Second)
+		shut := y()
+		if a.open[0].Peek() || shut >= open-60 {
+			t.Fatalf("reduced %v: not folded: open %v, shut %v", reduced, open, shut)
+		}
+		if moving := mid > shut+1 && mid < open-1; moving == reduced {
+			t.Errorf("reduced %v: 60 ms in, 代理 at %v (open %v, shut %v)", reduced, mid, open, shut)
+		}
+		must(t, tt.Click("节点"))
+		tt.Advance(time.Second)
+		if got := y(); got != open {
+			t.Errorf("reduced %v: opened again, 代理 at %v, was %v", reduced, got, open)
 		}
 		tt.Close()
 		undo()

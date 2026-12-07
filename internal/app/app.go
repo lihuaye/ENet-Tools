@@ -112,6 +112,9 @@ func Run() error {
 		if err := a.load(); err != nil {
 			log.Printf("enet: %v", err)
 		}
+		// The window opens in the appearance the user chose, not the
+		// system's first.
+		setAppearance(a.settings.Peek().Appearance)
 		a.win = mygo.NewWindow(mygo.WindowOptions{
 			Title:     mygo.App.Name(),
 			Width:     1180,

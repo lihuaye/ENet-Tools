@@ -22,18 +22,26 @@ var (
 	countText = s.Of(s.FontSize(12), s.TextColor(pal.faint), s.FontFeatures("tnum"), s.MarginStart(6))
 	barTitle  = s.Of(s.FontSize(16), s.FontWeight(650), s.TextColor(pal.text), s.NoWrap(true), s.MarginEnd(4))
 	sideFoot  = s.Of(s.Gap(7), s.Align(s.Center), s.Padding(10, 18, 14), s.FontSize(11.5), s.TextColor(pal.sub))
-	// sectionAdd is the + over the end of a sidebar section's title, before
-	// the chevron that shows on hover (the head: padding 4 8, 24 high).
-	sectionAdd = s.Of(s.Position(s.Absolute), s.Top(14), s.Right(28), s.Width(20), s.Height(20), s.Radius(999),
-		s.Align(s.Center), s.Justify(s.Center), s.TextColor(pal.faint),
-		s.Hover(s.Background(pal.hover), s.TextColor(pal.text)), s.Pressed(s.Scale(0.88)), pressGive)
 )
+
+// sectionFold is a sidebar section's items as it opens and closes: they
+// grow in from nothing and fade, and shrink away. MyGo's SidebarSection
+// shows and hides them at once; the items, a column of their own, take
+// its gap. Under reduced motion the size jumps and the fade stays.
+var sectionFold = s.Of(s.Gap(2), s.Width(s.Fill),
+	ui.Animate(&ui.Transition{Animation: ui.Smooth, Size: true, Opacity: true}),
+	s.Enter(s.Collapse(true), s.Opacity(0)), s.Exit(s.Collapse(true), s.Opacity(0)))
+
+// folding makes a section's items fold as it opens and closes.
+func folding(items func()) func() {
+	return func() { ui.Column().Style(sectionFold).Children(items) }
+}
 
 // view is the window: the sidebar and the page beside it, under the dialogs.
 func (a *app) view() {
 	c := ui.Current()
-	ui.Watch(func() string { return a.settings.Get().Appearance }, func(v, _ string) { applyAppearance(c, v) })
-	applyAppearance(c, a.settings.Peek().Appearance)
+	c.SetThemes(themes())
+	ui.Watch(func() string { return a.settings.Get().Appearance }, func(v, _ string) { setAppearance(v) })
 	// Checks belong to the list in view: another page leaves batch editing.
 	ui.Watch(a.page.Get, func(_, _ string) { a.endBatch() })
 	// A search belongs to one kind of page: going from nodes to ports (or
@@ -123,29 +131,30 @@ func (a *app) sidebar(vib ui.Reader[bool]) {
 			return el
 		}
 		ui.Sidebar(a.page, func() {
-			ui.SidebarSection("节点", a.open[0], func() {
+			ui.SidebarSection("节点", a.open[0], folding(func() {
 				item("all", icGlobe, "全部节点", count(func(model.Node) bool { return true }))
 				item("mapped", icLink, "已转代理", func() string {
 					maps := a.maps.Get()
 					return count(func(n model.Node) bool { _, ok := mappingOf(maps, n.ID); return ok })()
 				})
 				item("manual", icPencil, "单独添加", count(func(n model.Node) bool { return n.Source == model.SourceManual }))
+			}))
+			// Shown once there is a subscription: an empty heading would
+			// be noise, and adding one is the top bar's 添加节点 and the
+			// empty list's 导入订阅.
+			ui.Show(func() bool { return len(a.subs.Get()) > 0 }, func() {
+				// A section spaces itself from one before it only when it is
+				// not its parent's first child, which, in here, it is: it
+				// takes that room itself.
+				ui.SidebarSection("订阅", a.open[1], folding(func() {
+					ui.For(a.subs.Get, func(sub model.Subscription) string { return sub.ID }, func(sub model.Subscription) {
+						id := sub.ID
+						item(id, icRSS, sub.Name, count(func(n model.Node) bool { return n.Source == id })).
+							PopoverMenu(func(m *ui.Menu) { a.subscriptionMenu(m, id) })
+					})
+				})).Style(s.PaddingTop(12))
 			})
-			ui.SidebarSection("订阅", a.open[1], func() {
-				ui.For(a.subs.Get, func(sub model.Subscription) string { return sub.ID }, func(sub model.Subscription) {
-					id := sub.ID
-					item(id, icRSS, sub.Name, count(func(n model.Node) bool { return n.Source == id })).
-						PopoverMenu(func(m *ui.Menu) { a.subscriptionMenu(m, id) })
-				})
-			}).Children(func() {
-				// Adding one is the section's own action, on its title: not a
-				// row among the subscriptions. The section's head isn't ours to
-				// add to, so the button sits over its end.
-				ui.ButtonBase().Style(sectionAdd).Label("添加订阅").Tooltip("添加订阅").
-					OnClick(func() { a.openAdd(tabSubscription) }).
-					Children(func() { ui.Icon(icPlus).Style(s.Width(14), s.Height(14)) })
-			})
-			ui.SidebarSection("代理", a.open[2], func() {
+			ui.SidebarSection("代理", a.open[2], folding(func() {
 				// Online of all, and an amber dot while a port needs fixing:
 				// the status the top bar doesn't repeat.
 				ui.SidebarItem("ports", icPlug, "端口映射").Tooltip(a.portsTip).Children(func() {
@@ -162,7 +171,7 @@ func (a *app) sidebar(vib ui.Reader[bool]) {
 						return fmt.Sprintf("%d/%d", on, len(a.maps.Get()))
 					}).Style(countText)
 				})
-			})
+			}))
 		}).Label("导航").Style(s.Grow(1), s.Background(s.Transparent))
 		// 设置 sits at the foot, apart from the list above, in a list of its
 		// own on the same page signal: it takes the list's inset, radius and

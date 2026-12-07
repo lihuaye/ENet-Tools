@@ -5,10 +5,12 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"enet-tools/internal/importer"
 	"enet-tools/internal/model"
+	"enet-tools/internal/protocol"
 )
 
 // openManual opens the add dialog on its form.
@@ -220,5 +222,89 @@ func TestUpstreamChain(t *testing.T) {
 	tt.Frame()
 	if _, ok := e.open[20001]; ok || !tt.HasText("启动失败") {
 		t.Errorf("open %v, texts %q", e.open, strings.Join(tt.Texts(), " "))
+	}
+}
+
+// The form's controls start at one place whatever protocol and choices
+// show: the column of labels kept the width of the longest label showing,
+// so a long one coming in (跳过证书验证（不安全）) moved every control.
+func TestManualControlsStayPut(t *testing.T) {
+	_, undo := fakes()
+	defer undo()
+	a := newApp()
+	tt := tester(a)
+	defer tt.Close()
+	openManual(t, tt)
+
+	left := func(name string) float32 {
+		t.Helper()
+		info, ok := tt.AccessByRole(ui.RoleTextField, name)
+		if !ok {
+			t.Fatalf("no field %q", name)
+		}
+		return info.Bounds.X
+	}
+	want := left("服务器")
+	// check compares fields whose labels differ in length: 服务器 and
+	// the others of the protocol in view.
+	check := func(step string, others ...string) {
+		t.Helper()
+		tt.Advance(time.Second)
+		for _, name := range append([]string{"服务器"}, others...) {
+			if got := left(name); got != want {
+				t.Errorf("%s: %s starts at %v, 服务器 at first %v", step, name, got, want)
+			}
+		}
+	}
+	check("VLESS", "名称", "端口", "UUID")
+	choose(t, tt, "安全", "TLS") // brings 跳过证书验证 in
+	check("VLESS over TLS", "SNI")
+	choose(t, tt, "协议", "AnyTLS")
+	check("AnyTLS", "SNI")
+	scrollForm(tt)
+	must(t, tt.Click("高级选项")) // its rows are indented: their labels make up for it
+	scrollForm(tt)
+	check("AnyTLS, advanced", "最少空闲会话")
+	tt.Scroll(ui.Point{X: 590, Y: 360}, 0, -4000)
+	choose(t, tt, "协议", "WireGuard")
+	check("WireGuard", "本机 IPv4")
+	choose(t, tt, "协议", "HTTP(S)")
+	check("HTTP(S)", "用户名")
+}
+
+// Every label of the form fits its column, so none is cut short.
+func TestManualLabelsFit(t *testing.T) {
+	room := map[string]float32{"协议": labelWidth, "名称": labelWidth, "服务器": labelWidth, "端口": labelWidth, "前置节点": labelWidth - foldIndent}
+	for _, p := range protocol.All() {
+		for _, f := range p.Fields {
+			if f.Kind == protocol.Bool {
+				continue
+			}
+			w := float32(labelWidth)
+			if f.Section == protocol.Advanced {
+				w = labelWidth - foldIndent
+			}
+			if old, ok := room[f.Label]; !ok || w < old {
+				room[f.Label] = w
+			}
+		}
+	}
+	var labels []string
+	for l := range room {
+		labels = append(labels, l)
+	}
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Align(s.Start)).Children(func() {
+			for _, l := range labels {
+				ui.Text(l).Style(s.NoWrap(true), s.TextColor(pal.text))
+			}
+		})
+	}, 600, 4000)
+	defer tt.Close()
+	tt.Frame()
+	for _, l := range labels {
+		if r, ok := tt.Find(l); !ok || r.W > room[l] {
+			t.Errorf("%q is %v wide, its column %v", l, r.W, room[l])
+		}
 	}
 }

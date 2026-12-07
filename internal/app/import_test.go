@@ -3,8 +3,10 @@ package app
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -209,5 +211,93 @@ func TestSearchElsewhere(t *testing.T) {
 	must(t, tt.Click("在全部节点中搜索"))
 	if a.page.Peek() != "all" || a.query.Peek() != "东京" || len(ui.Untrack(a.visible)) != 1 {
 		t.Errorf("page %q, query %q", a.page.Peek(), a.query.Peek())
+	}
+}
+
+// The appearance chosen in the settings goes to the whole app (its windows
+// and the sidebar's material), not only to what the view draws: a view
+// made light left the sidebar's material dark.
+func TestSettingsAppearance(t *testing.T) {
+	_, undo := fakes()
+	defer undo()
+	var got []string
+	defer swap(&setAppearance, func(v string) { got = append(got, v) })()
+	a := newApp()
+	a.page.Set("settings")
+	tt := tester(a)
+	defer tt.Close()
+
+	must(t, tt.Click("浅色"))
+	must(t, tt.Click("跟随系统"))
+	if a.settings.Peek().Appearance != "system" || len(got) == 0 || got[len(got)-1] != "system" || !slices.Contains(got, "light") {
+		t.Errorf("appearance %q, set %q", a.settings.Peek().Appearance, got)
+	}
+}
+
+// The 订阅 section shows only while there are subscriptions: the first
+// one added brings it in, open even if it was folded, so that the new one
+// shows; deleting the last takes it away.
+func TestSubscriptionsSection(t *testing.T) {
+	_, undo := fakes()
+	defer undo()
+	defer serve(map[string]string{"https://a.example.com/sub": link("东京 01", "jp1.example.com")})()
+	a := newApp()
+	a.open[1].Set(false) // folded before it emptied
+	tt := tester(a)
+	defer tt.Close()
+
+	if _, ok := tt.AccessNamed("订阅"); ok {
+		t.Fatal("an empty 订阅 section shows")
+	}
+	must(t, tt.Click("添加节点"))
+	must(t, tt.Click("订阅地址"))
+	tt.Type("https://a.example.com/sub")
+	must(t, tt.Click("导入"))
+	tt.Advance(time.Second)
+	if info, ok := tt.AccessNamed("订阅"); !ok || !info.Expandable || !a.open[1].Peek() {
+		t.Fatalf("section %+v, open %v", info, a.open[1].Peek())
+	}
+	if r, ok := tt.Find("a.example.com"); !ok || r.H == 0 {
+		t.Error("the subscription added does not show")
+	}
+
+	must(t, tt.RightClick("a.example.com"))
+	if err := tt.ChooseMenuItem("删除订阅"); err != nil {
+		must(t, tt.Click("删除订阅"))
+	}
+	tt.Advance(time.Second)
+	if _, ok := tt.AccessNamed("订阅"); ok {
+		t.Error("the 订阅 section outlives its last subscription")
+	}
+}
+
+// The 订阅 section, shown or not, leaves the sections the room they have
+// between them: shown or hidden anew, it lost its room above, and hidden,
+// it must leave none behind.
+func TestSubscriptionsSectionLayout(t *testing.T) {
+	bottom := func(r ui.Rect) float32 { return r.Y + r.H }
+	room := func(subs []model.Subscription) (aboveSubs, aboveProxies float32) {
+		_, undo := fakes()
+		defer undo()
+		a := newApp()
+		a.subs.Set(subs)
+		tt := tester(a)
+		defer tt.Close()
+		manual, _ := tt.Find("单独添加")
+		proxies, _ := tt.AccessNamed("代理")
+		if len(subs) == 0 {
+			return 0, proxies.Bounds.Y - bottom(manual)
+		}
+		head, _ := tt.AccessNamed("订阅")
+		sub, _ := tt.Find("机场 A")
+		return head.Bounds.Y - bottom(manual), proxies.Bounds.Y - bottom(sub)
+	}
+	subs, proxies := room([]model.Subscription{{ID: "s1", Name: "机场 A", URL: "https://a.example.com/sub"}})
+	_, alone := room(nil)
+	if d := subs - proxies; d > 1 || d < -1 {
+		t.Errorf("%v above 订阅, %v above 代理", subs, proxies)
+	}
+	if d := alone - proxies; d > 1 || d < -1 {
+		t.Errorf("without 订阅, %v above 代理; with it, %v", alone, proxies)
 	}
 }

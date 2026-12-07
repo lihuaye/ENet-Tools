@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -136,18 +137,14 @@ func theme(t *ui.Theme, p palette) *ui.Theme {
 	return t
 }
 
-// applyAppearance follows the system's appearance, or keeps the one the
-// user chose in the settings.
-func applyAppearance(c *ui.Context, appearance string) {
-	light, dark := themes()
-	switch appearance {
-	case "light":
-		c.SetTheme(light)
-	case "dark":
-		c.SetTheme(dark)
-	default:
-		c.SetThemes(light, dark)
-	}
+// setAppearance makes the whole app light, dark, or follow the system
+// ("system"), as the settings say: its windows, their title bars and the
+// sidebar's material with them. The view's themes follow it, as they
+// follow the system (SetThemes). Only giving the view a theme left the
+// window and its material in the system's appearance: a dark sidebar
+// under light ink. A variable, which tests swap.
+var setAppearance = func(appearance string) {
+	mygo.Theme.SetSource(mygo.ThemeSource(appearance))
 }
 
 // Motion: colors fade in about 120 ms, a press gives a little; sizes and

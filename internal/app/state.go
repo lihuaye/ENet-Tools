@@ -405,6 +405,8 @@ func (a *app) subscribe(name, link string, done func(error)) {
 			a.subs.Update(func(ss []model.Subscription) []model.Subscription { return append(slices.Clone(ss), sub) })
 			a.nodes.Update(func(ns []model.Node) []model.Node { return append(slices.Clone(ns), fresh...) })
 			a.saveNodes()
+			// Folded, the section would hide the subscription just added.
+			a.open[1].Set(true)
 			a.page.Set(sub.ID)
 			c.Toast(fmt.Sprintf("已导入 %d 个节点", len(fresh)))
 			done(nil)

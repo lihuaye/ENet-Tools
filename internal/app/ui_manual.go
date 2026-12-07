@@ -164,7 +164,70 @@ var (
 	sectionNames = map[protocol.Section]string{protocol.Auth: "认证", protocol.Transport: "传输", protocol.TLS: "TLS"}
 	formScroll   = s.Width(s.Fill)
 	protoNote    = s.Of(s.FontSize(12.5), s.TextColor(pal.sub), s.Padding(8, 10), s.Radius(8), s.Background(pal.well))
+	sectionHead  = s.Of(s.FontWeight(s.Semibold), s.TextColor(pal.text), s.MarginTop(4))
 )
+
+// labelWidth is the form's column of labels, as wide as its longest
+// ("Early Data 长度"). It is fixed: MyGo's Form sizes the column to the
+// longest label showing, which moved every control as the protocol or a
+// choice brought a longer label in or took it away.
+const labelWidth = 104
+
+// foldIndent is how far MyGo's Collapsible (v1.0.0-beta.5) indents what
+// it holds: the rows folded under 高级选项 take that off their labels, so
+// that their controls line up with the others.
+const foldIndent = 22
+
+var (
+	rowLabel = s.Of(s.NoShrink(true), s.TextAlign(s.End), s.SingleLine(true), s.Ellipsis("…"),
+		s.TextColor(pal.text), s.PaddingTop(6))
+	rowNote  = s.Of(s.FontSize(12), s.TextColor(pal.sub), s.MaxWidth(400))
+	rowError = s.Of(s.FontSize(12), s.TextColor(pal.err), s.MaxWidth(400))
+)
+
+// formRow is one field of the form: its label (none for a check box,
+// which says its own words) in the column of labels, its control beside
+// it, with its note and its error below. The label names the control and
+// a click on it focuses it, as a Field's does.
+func formRow(label string, control func() ui.Element, note string, problem func() string) {
+	formRowAt(labelWidth, label, control, note, problem)
+}
+
+// formRowAt is formRow with a column of labels w wide.
+func formRowAt(w float32, label string, control func() ui.Element, note string, problem func() string) {
+	ui.Row().Style(s.Gap(12), s.Align(s.Start), s.Width(s.Fill)).Children(func() {
+		var lbl ui.Element
+		named := label != ""
+		if named {
+			lbl = ui.Text(label).Style(rowLabel, s.Width(w)).TooltipTruncated()
+		} else {
+			ui.Box().Style(s.Width(w), s.NoShrink(true))
+		}
+		ui.Column().Style(s.Gap(4), s.MinWidth(0), s.Grow(1), s.Align(s.Start)).Children(func() {
+			ctl := control()
+			if named {
+				ctl.LabelledBy(lbl)
+			}
+			if problem != nil {
+				ctl.Invalid(func() bool { return problem() != "" })
+				ui.Show(func() bool { return problem() != "" }, func() {
+					ctl.ErrorMessage(ui.Text(problem).Style(rowError))
+				})
+			}
+			if note != "" {
+				ctl.DescribedBy(ui.Text(note).Style(rowNote))
+			}
+		})
+	})
+}
+
+// section is a group of the form's rows under its name.
+func section(name string, rows func()) {
+	ui.Column().Role(ui.RoleGroup).Label(name).Style(s.Gap(12), s.Width(s.Fill)).Children(func() {
+		ui.Text(name).Style(sectionHead)
+		rows()
+	})
+}
 
 // manualForm is the form's fields: the protocol and address, then its
 // sections, its advanced options and its YAML, folded.
@@ -187,41 +250,38 @@ func (a *app) manualForm(f *manual) {
 		return s.MaxHeight(max(240, size.Get().Height-300))
 	})).Children(func() {
 		ui.Column().Style(s.Gap(12), s.PaddingEnd(12)).Children(func() {
-			// One form, so that every label lines up in one column.
-			ui.Form(func() {
-				ui.Field("协议", func() { a.protoSelect(f) })
-				ui.Field("名称", func() {
-					ui.TextInput(f.vals[protocol.KeyName]).Placeholder("例如：美国自建").Style(s.Width(280)).Label("名称")
-				})
-				ui.Field("服务器", func() {
-					ui.TextInput(f.vals[protocol.KeyServer]).Placeholder("域名或 IP").Style(s.Width(280)).Label("服务器")
-				}).Error(func() string { return f.required(protocol.KeyServer) })
-				ui.Field("端口", func() {
-					ui.TextInput(f.vals[protocol.KeyPort]).Style(s.Width(100)).Label("端口")
-				}).Error(func() string { return f.required(protocol.KeyPort) })
-				ui.DynamicOn(f.proto.Get, func(id string) {
-					p := protocol.Find(id)
-					if p.Note != "" {
-						ui.Text(p.Note).Style(protoNote)
+			formRow("协议", func() ui.Element { return a.protoSelect(f) }, "", nil)
+			formRow("名称", func() ui.Element {
+				return ui.TextInput(f.vals[protocol.KeyName]).Placeholder("例如：美国自建").Style(s.Width(280)).Label("名称")
+			}, "", nil)
+			formRow("服务器", func() ui.Element {
+				return ui.TextInput(f.vals[protocol.KeyServer]).Placeholder("域名或 IP").Style(s.Width(280)).Label("服务器")
+			}, "", func() string { return f.required(protocol.KeyServer) })
+			formRow("端口", func() ui.Element {
+				return ui.TextInput(f.vals[protocol.KeyPort]).Style(s.Width(100)).Label("端口")
+			}, "", func() string { return f.required(protocol.KeyPort) })
+			ui.DynamicOn(f.proto.Get, func(id string) {
+				p := protocol.Find(id)
+				if p.Note != "" {
+					ui.Text(p.Note).Style(protoNote)
+				}
+				for _, sec := range []protocol.Section{protocol.Auth, protocol.Transport, protocol.TLS} {
+					if fields := inSection(p, sec); len(fields) > 0 {
+						section(sectionNames[sec], func() {
+							for _, fd := range fields {
+								a.manualField(f, fd)
+							}
+						})
 					}
-					for _, sec := range []protocol.Section{protocol.Auth, protocol.Transport, protocol.TLS} {
-						if fields := inSection(p, sec); len(fields) > 0 {
-							ui.Fieldset(sectionNames[sec], func() {
-								for _, fd := range fields {
-									a.manualField(f, fd)
-								}
-							})
-						}
-					}
-				})
+				}
 			})
 			ui.Collapsible("高级选项", f.adv, func() {
-				ui.Form(func() {
-					ui.Field("前置节点", func() { a.upstreamSelect(f) }).
-						Description("先连接前置节点，再经它连接这个节点。常见用法：经机场节点连接住宅 IP 的 SOCKS5。")
+				ui.Column().Style(s.Gap(12), s.Width(s.Fill)).Children(func() {
+					formRowAt(labelWidth-foldIndent, "前置节点", func() ui.Element { return a.upstreamSelect(f) },
+						"先连接前置节点，再经它连接这个节点。常见用法：经机场节点连接住宅 IP 的 SOCKS5。", nil)
 					ui.DynamicOn(f.proto.Get, func(id string) {
 						for _, fd := range inSection(protocol.Find(id), protocol.Advanced) {
-							a.manualField(f, fd)
+							a.manualFieldAt(labelWidth-foldIndent, f, fd)
 						}
 					})
 				})
@@ -269,7 +329,7 @@ func (f *manual) required(key string) string {
 
 // protoSelect chooses the protocol, grouped as the list is: choosing one
 // starts its fields from their defaults.
-func (a *app) protoSelect(f *manual) {
+func (a *app) protoSelect(f *manual) ui.Element {
 	var labels []string
 	for _, g := range protocol.Groups {
 		for _, p := range protocol.All() {
@@ -293,21 +353,25 @@ func (a *app) protoSelect(f *manual) {
 			f.fill(p, p.Defaults(), map[string]any{})
 		}
 	})
-	ui.Select(chosen, labels).Style(s.Width(200)).Label("协议")
+	return ui.Select(chosen, labels).Style(s.Width(200)).Label("协议")
 }
 
-// manualField is one field, showing while it applies.
-func (a *app) manualField(f *manual, fd protocol.Field) {
+// manualField is one field, showing while it applies. A check box says
+// its own words beside it, out of the column of labels.
+func (a *app) manualField(f *manual, fd protocol.Field) { a.manualFieldAt(labelWidth, f, fd) }
+
+func (a *app) manualFieldAt(w float32, f *manual, fd protocol.Field) {
+	label := fd.Label
+	if fd.Kind == protocol.Bool {
+		label = ""
+	}
 	ui.Show(func() bool { return fd.Shows(f.values()) }, func() {
-		el := ui.Field(fd.Label, func() { a.manualControl(f, fd) }).
-			Error(func() string { return f.required(fd.Key) })
-		if fd.Note != "" {
-			el.Description(fd.Note)
-		}
+		formRowAt(w, label, func() ui.Element { return a.manualControl(f, fd) }, fd.Note,
+			func() string { return f.required(fd.Key) })
 	})
 }
 
-func (a *app) manualControl(f *manual, fd protocol.Field) {
+func (a *app) manualControl(f *manual, fd protocol.Field) ui.Element {
 	sig := f.vals[fd.Key]
 	switch fd.Kind {
 	case protocol.Bool:
@@ -320,7 +384,7 @@ func (a *app) manualControl(f *manual, fd protocol.Field) {
 			}
 		})
 		ui.Watch(func() bool { return sig.Get() == "true" }, func(v, _ bool) { on.Set(v) })
-		ui.Checkbox(on, "").Label(fd.Label)
+		return ui.Checkbox(on, fd.Label)
 	case protocol.Select:
 		labels := make([]string, len(fd.Options))
 		for i, o := range fd.Options {
@@ -343,13 +407,12 @@ func (a *app) manualControl(f *manual, fd protocol.Field) {
 				}
 			}
 		})
-		ui.Select(shown, labels).Style(s.Width(240)).Label(fd.Label)
+		return ui.Select(shown, labels).Style(s.Width(240)).Label(fd.Label)
 	case protocol.TextArea:
-		ui.TextArea(sig).Lines(3, 8).Placeholder(fd.Placeholder).Style(s.Width(360), s.FontSize(12)).Label(fd.Label)
-	default:
-		ui.TextInput(sig).Placeholder(fd.Placeholder).Password(fd.Kind == protocol.Secret).
-			Label(fd.Label).Style(s.Width(fieldWidth(fd)))
+		return ui.TextArea(sig).Lines(3, 8).Placeholder(fd.Placeholder).Style(s.Width(360), s.FontSize(12)).Label(fd.Label)
 	}
+	return ui.TextInput(sig).Placeholder(fd.Placeholder).Password(fd.Kind == protocol.Secret).
+		Label(fd.Label).Style(s.Width(fieldWidth(fd)))
 }
 
 func fieldWidth(fd protocol.Field) float32 {
@@ -364,7 +427,7 @@ func fieldWidth(fd protocol.Field) float32 {
 
 // upstreamSelect chooses the node this one is reached through: any other,
 // but one reached through this one, which would go round in a circle.
-func (a *app) upstreamSelect(f *manual) {
+func (a *app) upstreamSelect(f *manual) ui.Element {
 	const direct = "无（直连节点服务器）"
 	nodes := a.nodes.Peek()
 	var choices []model.Node
@@ -387,7 +450,7 @@ func (a *app) upstreamSelect(f *manual) {
 			f.upstream.Set(ids[i])
 		}
 	})
-	ui.Select(shown, labels).Style(s.Width(360)).Label("前置节点")
+	return ui.Select(shown, labels).Style(s.Width(360)).Label("前置节点")
 }
 
 // reachedThrough reports whether n is reached through the node with id.
