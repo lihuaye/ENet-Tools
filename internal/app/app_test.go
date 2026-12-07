@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"image/png"
@@ -15,6 +16,7 @@ import (
 	"enet-tools/internal/engine"
 	"enet-tools/internal/importer"
 	"enet-tools/internal/model"
+	"enet-tools/internal/probe"
 )
 
 // swap sets *p to v and returns what puts it back, for a defer.
@@ -64,7 +66,31 @@ func fakes(busy ...int) (*fakeEngine, func()) {
 	})
 	undoHost := swap(&hostFor, func(string) string { return loopback })
 	undoLook := swap(&setAppearance, func(string) {})
-	return e, func() { undoStart(); undoProbe(); undoHost(); undoLook() }
+	// Nothing reaches the internet: a node answers in 42 ms, a port comes
+	// out in Japan.
+	undoDelay := swap(&measureDelay, func(context.Context, model.Node, []model.Node, string) (time.Duration, error) {
+		return 42 * time.Millisecond, nil
+	})
+	undoExit := swap(&lookupExit, func(context.Context, string) (probe.Exit, error) {
+		return probe.Exit{IP: "203.0.113.1", Country: "JP"}, nil
+	})
+	// Work done off the main thread runs at once, so that its result is
+	// posted before the next frame.
+	undoBackground := swap(&background, func(work func()) { work() })
+	// No system dialog opens, and the clipboard holds no picture.
+	undoOpen := swap(&openPictures, func() ([]string, error) { return nil, nil })
+	undoClip := swap(&clipboardPicture, func() []byte { return nil })
+	return e, func() {
+		undoStart()
+		undoProbe()
+		undoHost()
+		undoLook()
+		undoDelay()
+		undoExit()
+		undoBackground()
+		undoOpen()
+		undoClip()
+	}
 }
 
 // nodesOf reads share links as a subscription (or the user, for

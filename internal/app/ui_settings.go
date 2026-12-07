@@ -22,6 +22,7 @@ func (a *app) settingsPage() {
 	typ := ui.NewSignal(max(0, indexType(st.DefaultType)))
 	auto := ui.NewSignal(st.Autostart)
 	look := ui.NewSignal(max(0, indexOfString(appearances, st.Appearance)))
+	testURL := ui.NewSignal(st.TestURL)
 
 	set := func(change func(*model.Settings)) {
 		v := a.settings.Peek()
@@ -56,6 +57,17 @@ func (a *app) settingsPage() {
 	ui.Watch(typ.Get, func(v, _ int) { set(func(s *model.Settings) { s.DefaultType = proxyTypes[v] }) })
 	ui.Watch(auto.Get, func(v, _ bool) { set(func(s *model.Settings) { s.Autostart = v }) })
 	ui.Watch(look.Get, func(v, _ int) { set(func(s *model.Settings) { s.Appearance = appearances[v] }) })
+	urlError := func() string {
+		if !isURL(testURL.Get()) {
+			return "请输入 http:// 或 https:// 开头的地址"
+		}
+		return ""
+	}
+	ui.Watch(testURL.Get, func(v, _ string) {
+		if isURL(v) {
+			set(func(s *model.Settings) { s.TestURL = strings.TrimSpace(v) })
+		}
+	})
 
 	ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Padding(12, 32, 32, 20), s.Gap(16), s.MaxWidth(640)).Children(func() {
@@ -70,6 +82,9 @@ func (a *app) settingsPage() {
 				ui.Field("默认类型", func() {
 					ui.Segmented(typ, "Mixed", "SOCKS5", "HTTP").Label("默认代理类型").Style(s.AlignSelf(s.Start))
 				})
+				ui.Field("测速地址", func() {
+					ui.TextInput(testURL).Style(s.Width(360)).Label("测速地址")
+				}).Description("测速时经节点请求这个地址，计算从连接到收到回应的时间。").Error(urlError)
 				ui.Field("启动时", func() {
 					ui.Switch(auto, "自动开启上次在运行的端口")
 				}).Description("关掉后，打开程序时所有端口都是停止的，需要手动开启。")

@@ -37,6 +37,13 @@ type app struct {
 	running map[int]runningPort
 	// refreshing holds the subscriptions being fetched.
 	refreshing *ui.Set[string]
+	// delays are the nodes' last speed tests, by node, and testing the
+	// nodes being tested; exits are the ports' exits, by port, and
+	// exitChecking the ports being asked. Kept in memory only.
+	delays       *ui.Signal[map[string]delay]
+	testing      *ui.Set[string]
+	exits        *ui.Signal[map[int]exit]
+	exitChecking *ui.Set[int]
 
 	// page is the sidebar's choice: all, mapped, manual, a subscription's
 	// ID, ports or settings.
@@ -56,7 +63,10 @@ type app struct {
 	editing  *ui.Signal[int]
 	// editingNode is the node added on its own being changed, by ID.
 	editingNode *ui.Signal[string]
-	batchProxy  *ui.Signal[bool]
+	// qrLinks are the links read from QR codes in the add dialog, and
+	// qrFailed why the last picture gave none; both empty as it opens.
+	qrLinks, qrFailed *ui.Signal[string]
+	batchProxy        *ui.Signal[bool]
 
 	// flagCodes draws a node's leading flag as its country's two letters:
 	// Windows' fonts have no flag glyphs.
@@ -65,24 +75,30 @@ type app struct {
 
 func newApp() *app {
 	a := &app{
-		settings:    ui.NewSignal(model.DefaultSettings()),
-		subs:        ui.NewSignalFunc[[]model.Subscription](nil, nil),
-		nodes:       ui.NewSignalFunc[[]model.Node](nil, nil),
-		maps:        ui.NewSignalFunc[[]model.Mapping](nil, nil),
-		live:        ui.NewSignalFunc(map[int]error{}, nil),
-		running:     map[int]runningPort{},
-		refreshing:  ui.NewSet[string](),
-		page:        ui.NewSignal("all"),
-		query:       ui.NewSignal(""),
-		batch:       ui.NewSignal(false),
-		sel:         ui.NewSet[string](),
-		adding:      ui.NewSignal(false),
-		addTab:      ui.NewSignal(0),
-		proxying:    ui.NewSignal(""),
-		editing:     ui.NewSignal(0),
-		editingNode: ui.NewSignal(""),
-		batchProxy:  ui.NewSignal(false),
-		flagCodes:   runtime.GOOS == "windows",
+		settings:     ui.NewSignal(model.DefaultSettings()),
+		subs:         ui.NewSignalFunc[[]model.Subscription](nil, nil),
+		nodes:        ui.NewSignalFunc[[]model.Node](nil, nil),
+		maps:         ui.NewSignalFunc[[]model.Mapping](nil, nil),
+		live:         ui.NewSignalFunc(map[int]error{}, nil),
+		running:      map[int]runningPort{},
+		refreshing:   ui.NewSet[string](),
+		delays:       ui.NewSignalFunc(map[string]delay{}, nil),
+		testing:      ui.NewSet[string](),
+		exits:        ui.NewSignalFunc(map[int]exit{}, nil),
+		exitChecking: ui.NewSet[int](),
+		page:         ui.NewSignal("all"),
+		query:        ui.NewSignal(""),
+		batch:        ui.NewSignal(false),
+		sel:          ui.NewSet[string](),
+		adding:       ui.NewSignal(false),
+		addTab:       ui.NewSignal(0),
+		proxying:     ui.NewSignal(""),
+		editing:      ui.NewSignal(0),
+		editingNode:  ui.NewSignal(""),
+		qrLinks:      ui.NewSignal(""),
+		qrFailed:     ui.NewSignal(""),
+		batchProxy:   ui.NewSignal(false),
+		flagCodes:    runtime.GOOS == "windows",
 	}
 	for i := range a.open {
 		a.open[i] = ui.NewSignal(true)
@@ -102,12 +118,7 @@ func Run() error {
 	// another locale.
 	mygo.App.SetLanguages("zh-Hans")
 	a := newApp()
-	mygo.App.OnSecondInstance(func([]string, string) {
-		if a.win != nil {
-			a.win.Show()
-			a.win.Focus()
-		}
-	})
+	mygo.App.OnSecondInstance(func([]string, string) { a.show() })
 	mygo.App.WhenReady(func() {
 		if err := a.load(); err != nil {
 			log.Printf("enet: %v", err)
@@ -137,6 +148,7 @@ func Run() error {
 			BackgroundColor: fmt.Sprintf("light-dark(%s, %s)", lightPalette.bgHex, darkPalette.bgHex),
 			Content:         ui.View(a.view),
 		})
+		a.keepInTray()
 	})
 	return mygo.App.Run()
 }

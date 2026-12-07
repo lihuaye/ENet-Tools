@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"bufio"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -11,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math/big"
 	"net"
 	"net/http"
@@ -382,5 +384,32 @@ func TestForwardsThroughChain(t *testing.T) {
 		if m.Host != target {
 			t.Errorf("the far end was asked for %+v", m)
 		}
+	}
+}
+
+// A node's delay is measured through it, to the address asked for: its far
+// end makes the request; a node that does not answer fails, in time.
+func TestDelay(t *testing.T) {
+	addr, page := website(t)
+	nodes := startNodes(t, addr)
+	e := engine.NewMihomo()
+	for _, name := range []string{"ss", "trojan"} {
+		far := nodes[name]
+		before := len(far.srv.hosts())
+		d, err := e.Delay(context.Background(), far.node, nil, page)
+		if err != nil || d <= 0 {
+			t.Errorf("%s: %v, %v", name, d, err)
+		}
+		if len(far.srv.hosts()) == before {
+			t.Errorf("%s: its far end was not asked", name)
+		}
+	}
+	dead := nodes["ss"].node
+	dead.Config = maps.Clone(dead.Config)
+	dead.Config["port"] = 1 // nothing listens there
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if _, err := e.Delay(ctx, dead, nil, page); err == nil {
+		t.Error("a node with nothing behind it answered")
 	}
 }

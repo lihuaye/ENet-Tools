@@ -12,14 +12,17 @@ import (
 	"enet-tools/internal/model"
 )
 
-// The tabs of the dialog that adds nodes. QR codes come in a later step.
+// The tabs of the dialog that adds nodes.
 const (
 	tabSubscription = iota
 	tabPaste
+	tabQR
 	tabManual
 )
 
 func (a *app) openAdd(tab int) {
+	a.qrLinks.Set("")
+	a.qrFailed.Set("")
 	a.addTab.Set(tab)
 	a.adding.Set(true)
 }
@@ -36,9 +39,17 @@ func (a *app) addDialog() {
 			}
 			return s.Width(520)
 		}))
+		// ⌘V on the QR tab pastes a screenshot. Made here: a shortcut made
+		// in a tab's panel never ran. On the other tabs a focused text
+		// field takes ⌘V first, as it should.
+		ui.Shortcut(ui.Cmd, ui.KeyV, func() {
+			if a.addTab.Peek() == tabQR {
+				a.qrPaste()
+			}
+		})
 		ui.Text("添加节点").Style(dialogTitle)
-		ui.Tabs(a.addTab, "订阅链接", "粘贴链接", "手动填写").Label("添加方式")
-		ui.TabPanels(a.addTab, a.subscriptionTab, a.pasteTab, a.manualTab).Style(s.Width(s.Fill))
+		ui.Tabs(a.addTab, "订阅链接", "粘贴链接", "二维码图片", "手动填写").Label("添加方式")
+		ui.TabPanels(a.addTab, a.subscriptionTab, a.pasteTab, a.qrTab, a.manualTab).Style(s.Width(s.Fill))
 	})
 }
 
@@ -104,8 +115,20 @@ type pasted struct {
 // text, or Clash YAML) and adds the nodes not here yet.
 func (a *app) pasteTab() {
 	text := ui.NewSignal("")
-	read := ui.NewMemoFunc(func() pasted {
-		t := strings.TrimSpace(text.Get())
+	read := a.readLinks(text.Get)
+	ui.Column().Style(s.Gap(10), s.PaddingTop(12)).Children(func() {
+		ui.TextArea(text).Lines(6, 12).Placeholder("vless://…  anytls://…  hysteria2://…\n每行一条，也可以粘贴 base64 订阅内容或 Clash 配置").
+			Style(s.Width(s.Fill)).Label("分享链接")
+		ui.Text(func() string { return pasteSummary(read.Get()) }).Style(noteText)
+		a.linksFoot(read)
+	})
+}
+
+// readLinks reads the nodes in text as it changes, telling those new here
+// from those here already, under any name.
+func (a *app) readLinks(text func() string) *ui.Memo[pasted] {
+	return ui.NewMemoFunc(func() pasted {
+		t := strings.TrimSpace(text())
 		if t == "" {
 			return pasted{}
 		}
@@ -124,26 +147,25 @@ func (a *app) pasteTab() {
 		}
 		return p
 	}, nil)
-	ui.Column().Style(s.Gap(10), s.PaddingTop(12)).Children(func() {
-		ui.TextArea(text).Lines(6, 12).Placeholder("vless://…  anytls://…  hysteria2://…\n每行一条，也可以粘贴 base64 订阅内容或 Clash 配置").
-			Style(s.Width(s.Fill)).Label("分享链接")
-		ui.Text(func() string { return pasteSummary(read.Get()) }).Style(noteText)
-		ui.Show(func() bool { return len(read.Get().errs) > 0 && len(read.Get().fresh)+read.Get().known > 0 }, func() {
-			ui.Text(func() string { return errors.Join(read.Get().errs...).Error() }).Style(errorText, s.MaxLines(4))
-		})
-		ui.Row().Style(dialogFoot).Children(func() {
-			ui.Button("取消").OnClick(func() { a.adding.Set(false) })
-			ui.PrimaryButton(func() string {
-				if n := len(read.Get().fresh); n > 0 {
-					return fmt.Sprintf("添加 %d 个节点", n)
-				}
-				return "添加"
-			}).Disabled(func() bool { return len(read.Get().fresh) == 0 }).OnClick(func() {
-				n := a.addNodes(read.Peek().fresh)
-				a.adding.Set(false)
-				a.page.Set(model.SourceManual)
-				ui.Current().Toast(fmt.Sprintf("已添加 %d 个节点", n))
-			})
+}
+
+// linksFoot is what of read could not be read, and adds the new nodes.
+func (a *app) linksFoot(read *ui.Memo[pasted]) {
+	ui.Show(func() bool { return len(read.Get().errs) > 0 && len(read.Get().fresh)+read.Get().known > 0 }, func() {
+		ui.Text(func() string { return errors.Join(read.Get().errs...).Error() }).Style(errorText, s.MaxLines(4))
+	})
+	ui.Row().Style(dialogFoot).Children(func() {
+		ui.Button("取消").OnClick(func() { a.adding.Set(false) })
+		ui.PrimaryButton(func() string {
+			if n := len(read.Get().fresh); n > 0 {
+				return fmt.Sprintf("添加 %d 个节点", n)
+			}
+			return "添加"
+		}).Disabled(func() bool { return len(read.Get().fresh) == 0 }).OnClick(func() {
+			n := a.addNodes(read.Peek().fresh)
+			a.adding.Set(false)
+			a.page.Set(model.SourceManual)
+			ui.Current().Toast(fmt.Sprintf("已添加 %d 个节点", n))
 		})
 	})
 }

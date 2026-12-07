@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -134,6 +135,18 @@ func upstreams(nodes []model.Node, n model.Node) ([]model.Node, error) {
 // changed, and closes the rest. A port that would not open is tried again
 // on the next call.
 func (a *app) reconcile() {
+	var forget []int
+	defer func() {
+		if len(forget) > 0 {
+			a.exits.Update(func(e map[int]exit) map[int]exit {
+				e = maps.Clone(e)
+				for _, p := range forget {
+					delete(e, p)
+				}
+				return e
+			})
+		}
+	}()
 	nodes := a.nodes.Peek()
 	live := map[int]error{}
 	want := map[int]bool{}
@@ -168,6 +181,9 @@ func (a *app) reconcile() {
 		}
 		a.running[m.Port] = runningPort{r, key}
 		live[m.Port] = nil
+		// Opened anew, on another node or as another mapping: where it
+		// came out before says nothing now.
+		forget = append(forget, m.Port)
 	}
 	for p, cur := range a.running {
 		if !want[p] {
@@ -231,6 +247,8 @@ func (a *app) addMapping(m model.Mapping) error {
 	a.maps.Update(func(ms []model.Mapping) []model.Mapping { return append(slices.Clone(ms), m) })
 	a.saveMappings()
 	a.reconcile()
+	// Where a new port comes out is what its browser profile is set to.
+	a.checkExits(m.Port)
 	return nil
 }
 
@@ -335,6 +353,11 @@ func (a *app) addMappings(ms []model.Mapping) {
 	a.maps.Update(func(cur []model.Mapping) []model.Mapping { return append(slices.Clone(cur), ms...) })
 	a.saveMappings()
 	a.reconcile()
+	var ps []int
+	for _, m := range ms {
+		ps = append(ps, m.Port)
+	}
+	a.checkExits(ps...)
 }
 
 // addNodes adds nodes on their own (pasted, scanned, typed), skipping

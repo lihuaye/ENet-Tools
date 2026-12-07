@@ -262,6 +262,7 @@ func (a *app) topBar() {
 			case "ports":
 				ui.SearchField(a.query).Placeholder("搜索端口或节点").Style(s.Width(240)).Label("搜索端口")
 				ui.Spacer()
+				iconBtn(icLocate, "查询出口 IP", "查询所有在线端口的出口 IP", func() { a.checkExits() })
 				iconBtn(icPlay, "全部启动", "启动所有端口", func() { a.setEnabled(true) })
 				iconBtn(icStop, "全部停止", "停止所有端口", func() { a.setEnabled(false) })
 				ui.Button("").Label("复制全部").Tooltip("复制所有端口的代理地址，每行一个").Style(labeledButton, s.MarginStart(4)).
@@ -278,6 +279,13 @@ func (a *app) topBar() {
 						Disabled(func() bool { return a.refreshing.Has(a.page.Get()) }).
 						OnClick(func() { a.refresh(a.page.Peek()) }).
 						Children(func() { ui.Icon(icRefresh).Style(iconSize) })
+				})
+				iconBtn(icTimer, "测速", "给当前列表里的节点测速", func() {
+					var ids []string
+					for _, n := range a.visible() {
+						ids = append(ids, n.ID)
+					}
+					a.testNodes(ids)
 				})
 				ui.ToggleBase(a.batch).Label("批量操作").Tooltip("批量操作").Style(iconButton, toggledOn).
 					Children(func() { ui.Icon(icChecks).Style(iconSize) })

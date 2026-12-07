@@ -20,8 +20,9 @@ var nodeColumns = []ui.TableColumn{
 	{Title: "", ID: "name", MinWidth: 180}, // its header is made in HeaderCell
 	{Title: "协议", ID: "proto", Width: 92},
 	{Title: "服务器", ID: "server", MinWidth: 160},
+	{Title: "延迟", ID: "latency", Width: 72},
 	{Title: "本地代理", ID: "proxy", Width: 196},
-	{Title: "", ID: "actions", Width: 48, Align: s.End},
+	{Title: "", ID: "actions", Width: 72, Align: s.End},
 }
 
 // columnsFor is the columns that fit beside the sidebar, dropped in an order
@@ -59,9 +60,14 @@ var (
 	flagCode  = s.Of(s.FontSize(10), s.FontWeight(650), s.TextColor(pal.sub), s.Padding(1, 4), s.Radius(4), s.Background(pal.well), s.FontFeatures("tnum"))
 	// rowButton is a row's icon button: a circle under the pointer, and the
 	// focus ring when the keyboard is on it.
-	rowButton = s.Of(s.Width(28), s.Height(28), s.Radius(999), s.Justify(s.Center), s.Align(s.Center),
-		s.TextColor(pal.faint), s.Hover(s.Background(pal.hover), s.TextColor(pal.sub)),
+	rowButton = s.Of(revealButton, s.TextColor(pal.faint))
+	// revealButton is a row's button that takes the row's color: clear
+	// until the row is hovered (see nodeTable), darker under the pointer
+	// itself, and shown with the keyboard's focus.
+	revealButton = s.Of(s.Width(28), s.Height(28), s.Radius(999), s.Justify(s.Center), s.Align(s.Center),
+		s.Hover(s.Background(pal.hover), s.TextColor(pal.sub)), s.FocusVisible(s.TextColor(pal.sub)),
 		s.Pressed(s.Background(pal.press), s.Scale(0.88)), pressGive)
+	latencyText   = s.Of(s.FontSize(12.5), s.FontFeatures("tnum"), s.NoWrap(true))
 	batchBarStyle = s.Of(s.Position(s.Absolute), s.Bottom(20), s.Left(s.Percent(50)), s.TranslatePercent(-50, 0),
 		s.Align(s.Center), s.Gap(8), s.Padding(8, 8, 8, 16), s.Radius(12), s.Background(pal.ink),
 		s.Shadow(s.BoxShadow{Y: 10, Blur: 28, Color: s.RGBA(16, 24, 32, 0.28)}, s.BoxShadow{Y: 2, Blur: 6, Color: s.RGBA(16, 24, 32, 0.18)}),
@@ -168,10 +174,21 @@ func (a *app) nodeCell(n model.Node, col string) {
 				emptyPillButton(n.Name, func() { a.proxying.Set(n.ID) })
 			}
 		})
+	case "latency":
+		ui.Text(func() string { t, _ := a.latency(n.ID); return t }).
+			Style(latencyText, s.Dynamic(func() s.Attr { _, c := a.latency(n.ID); return s.TextColor(c) }))
 	case "actions":
-		ui.ButtonBase().Style(rowButton).Label("更多").Tooltip("更多").
-			Children(func() { ui.Icon(icMore).Style(iconSize) }).
-			PopoverMenuButton(func(m *ui.Menu) { a.nodeMenu(m, n) })
+		// The speed test shows under the pointer on the row (or with the
+		// focus): hundreds of rows of it would be noise.
+		ui.Row().Style(s.Gap(2)).Children(func() {
+			ui.ButtonBase().Style(revealButton).Label("测速：" + n.Name).Tooltip("给这个节点测速").
+				Disabled(func() bool { return a.testing.Has(n.ID) }).
+				OnClick(func() { a.testNodes([]string{n.ID}) }).
+				Children(func() { ui.Icon(icTimer).Style(iconSize) })
+			ui.ButtonBase().Style(rowButton).Label("更多").Tooltip("更多").
+				Children(func() { ui.Icon(icMore).Style(iconSize) }).
+				PopoverMenuButton(func(m *ui.Menu) { a.nodeMenu(m, n) })
+		})
 	}
 }
 
@@ -345,4 +362,24 @@ func (a *app) emptyView() {
 			}
 		})
 	})
+}
+
+// latency is a node's last speed test as the list says it, and its color:
+// fast in green, slow in amber, slower or failed in red.
+func (a *app) latency(id string) (string, s.Color) {
+	if a.testing.Has(id) {
+		return "测速中…", pal.faint
+	}
+	d, ok := a.delays.Get()[id]
+	switch {
+	case !ok:
+		return "—", pal.faint
+	case d.failed:
+		return "超时", pal.err
+	case d.ms < 200:
+		return fmt.Sprintf("%d ms", d.ms), pal.ok
+	case d.ms < 500:
+		return fmt.Sprintf("%d ms", d.ms), pal.warn
+	}
+	return fmt.Sprintf("%d ms", d.ms), pal.err
 }

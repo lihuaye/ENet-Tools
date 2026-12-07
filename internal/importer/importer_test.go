@@ -1,16 +1,25 @@
 package importer
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdh"
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/makiuchi-d/gozxing"
+	"github.com/makiuchi-d/gozxing/qrcode"
 
 	"enet-tools/internal/model"
 )
@@ -227,5 +236,54 @@ func TestFingerprintTCPIsDefault(t *testing.T) {
 	b["network"] = "ws"
 	if Fingerprint(a) == Fingerprint(b) {
 		t.Error("network: ws is the same node")
+	}
+}
+
+// qrPicture is a PNG of a QR code for each of texts, side by side.
+func qrPicture(t *testing.T, texts ...string) []byte {
+	t.Helper()
+	const side = 300
+	pic := image.NewGray(image.Rect(0, 0, side*len(texts)+40, side+40))
+	draw.Draw(pic, pic.Bounds(), image.White, image.Point{}, draw.Src)
+	for i, text := range texts {
+		m, err := qrcode.NewQRCodeWriter().Encode(text, gozxing.BarcodeFormat_QR_CODE, side, side, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for y := 0; y < side; y++ {
+			for x := 0; x < side; x++ {
+				if m.Get(x, y) {
+					pic.SetGray(20+i*side+x, 20+y, color.Gray{})
+				}
+			}
+		}
+	}
+	var b bytes.Buffer
+	if err := png.Encode(&b, pic); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+// A picture's QR codes read as the links they hold, several in one
+// picture too; a picture without one says so.
+func TestDecodeQR(t *testing.T) {
+	a := "trojan://p@t.example.com:443?sni=t.example.com#东京 01"
+	b := "anytls://any-pass@any.example.com:8443?sni=any.example.com#美国"
+	for _, texts := range [][]string{{a}, {a, b}} {
+		got, err := DecodeQR(qrPicture(t, texts...))
+		slices.Sort(got)
+		want := slices.Sorted(slices.Values(texts))
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("%d codes: %q, %v", len(texts), got, err)
+		}
+	}
+	var blank bytes.Buffer
+	_ = png.Encode(&blank, image.NewGray(image.Rect(0, 0, 200, 200)))
+	if _, err := DecodeQR(blank.Bytes()); !errors.Is(err, ErrNoQR) {
+		t.Errorf("a blank picture: %v", err)
+	}
+	if _, err := DecodeQR([]byte("not a picture")); err == nil {
+		t.Error("text read as a picture")
 	}
 }

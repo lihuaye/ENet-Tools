@@ -13,11 +13,34 @@ import (
 
 var portColumns = []ui.TableColumn{
 	{Title: "", ID: "on", Width: 56},
-	{Title: "端口", ID: "port", Width: 196},
-	{Title: "节点", ID: "node", MinWidth: 180},
-	{Title: "状态", ID: "state", Width: 168},
-	{Title: "监听", ID: "listen", Width: 120},
+	{Title: "端口", ID: "port", Width: 180},
+	{Title: "节点", ID: "node", MinWidth: 150},
+	{Title: "出口", ID: "exit", Width: 150},
+	{Title: "状态", ID: "state", Width: 150},
+	{Title: "监听", ID: "listen", Width: 110},
 	{Title: "", ID: "actions", Width: 48, Align: s.End},
+}
+
+// portColumnsFor is the columns that fit beside the sidebar, dropped in an
+// order of our choosing: where a port listens first, then its state, which
+// its dot says too (the ⋯ menu retries it). The port, its node and its
+// exit always stay.
+func portColumnsFor(room float32) (set string, cols []ui.TableColumn) {
+	drop := map[string]bool{}
+	switch {
+	case room < 760:
+		set, drop["listen"], drop["state"] = "compact", true, true
+	case room < 900:
+		set, drop["listen"] = "no-listen", true
+	default:
+		set = "full"
+	}
+	for _, c := range portColumns {
+		if !drop[c.ID] {
+			cols = append(cols, c)
+		}
+	}
+	return set, cols
 }
 
 // sortedMappings is the mappings by port, as the ports page lists them.
@@ -48,8 +71,22 @@ func (a *app) portRows() []model.Mapping {
 // doing, and where it listens. A port that needs fixing says how, beside
 // its state.
 func (a *app) portsPage() {
-	tbl := ui.Table(a.portRows, func(m model.Mapping) int { return m.Port }, portColumns, func(m model.Mapping, col int) {
-		switch portColumns[col].ID {
+	size := ui.Current().Size()
+	// The table is made again only when the window crosses a width that
+	// drops or brings back a column.
+	ui.DynamicOn(func() string {
+		set, _ := portColumnsFor(size.Get().Width - sidebarWidth)
+		return set
+	}, func(string) {
+		_, cols := portColumnsFor(ui.Untrack(size.Get).Width - sidebarWidth)
+		a.portsTable(cols)
+	})
+	a.portsEmpty()
+}
+
+func (a *app) portsTable(cols []ui.TableColumn) {
+	tbl := ui.Table(a.portRows, func(m model.Mapping) int { return m.Port }, cols, func(m model.Mapping, col int) {
+		switch cols[col].ID {
 		case "on":
 			on := ui.NewSignal(m.Enabled)
 			ui.Watch(on.Get, func(v, _ bool) {
@@ -85,6 +122,8 @@ func (a *app) portsPage() {
 					}
 				})
 			})
+		case "exit":
+			a.exitCell(m)
 		case "listen":
 			where := "仅本机"
 			if m.Listen != loopback {
@@ -100,12 +139,23 @@ func (a *app) portsPage() {
 				PopoverMenuButton(func(menu *ui.Menu) {
 					menu.Item("修改…").OnClick(func() { a.editing.Set(m.Port) })
 					menu.Item("复制代理地址").OnClick(func() { copyURL(m) })
+					// The menu is made as it opens, from the state then.
+					switch st, _ := a.state(m); st {
+					case stateOn:
+						menu.Item("查询出口 IP").Disabled(a.exitChecking.PeekHas(m.Port)).OnClick(func() { a.checkExits(m.Port) })
+					case stateBusy, stateFailed:
+						menu.Item("重试").OnClick(a.retry)
+					}
 					menu.Separator()
 					menu.Item("删除").Danger().OnClick(func() { a.removeMappings(m.Port) })
 				})
 		}
 	}).RowHeight(52).Label("端口").Style(s.Grow(1))
 	tbl.Rows.RowStyle(s.Of(s.Hover(s.Background(pal.rowHover)), fadeColors))
+}
+
+// portsEmpty fills the table's body when it lists no port.
+func (a *app) portsEmpty() {
 	ui.Show(func() bool { return len(a.portRows()) == 0 }, func() {
 		ui.Column().Style(overBody, emptyStyle).Children(func() {
 			ui.DynamicOn(a.query.Get, func(q string) {
@@ -139,4 +189,33 @@ func (a *app) retry() {
 		return
 	}
 	ui.Current().Toast("端口已启动")
+}
+
+// exitCell says where a port's traffic comes out: the exit's country and
+// IP, as Cloudflare sees them, asked as the port is made or from its menu.
+func (a *app) exitCell(m model.Mapping) {
+	text := func() (string, s.Color, string) {
+		if a.exitChecking.Has(m.Port) {
+			return "查询中…", pal.faint, ""
+		}
+		e, ok := a.exits.Get()[m.Port]
+		switch {
+		case !ok:
+			return "—", pal.faint, "在 ⋯ 菜单里查询出口 IP"
+		case e.err != nil:
+			return "查询失败", pal.err, e.err.Error()
+		case e.Country != "":
+			return e.Country + " " + e.IP, pal.text, ""
+		}
+		return e.IP, pal.text, ""
+	}
+	ui.Text(func() string { t, _, _ := text(); return t }).
+		Style(addrText, s.Dynamic(func() s.Attr { _, c, _ := text(); return s.TextColor(c) })).
+		Tooltip(func() string {
+			t, _, tip := text()
+			if tip == "" {
+				return t
+			}
+			return tip
+		})
 }

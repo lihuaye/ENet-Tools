@@ -23,4 +23,7 @@ var (
 	icPlay    = icon(`<path d="M7 4v16l13-8z"/>`)
 	icStop    = icon(`<rect x="6" y="6" width="12" height="12" rx="2"/>`)
 	icRefresh = icon(`<path d="M20 11a8 8 0 0 0-14.5-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16M20 20v-4h-4"/>`)
+	icTimer   = icon(`<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M10 2h4"/>`)
+	// icLocate is a crosshair: where a port's traffic comes out.
+	icLocate = icon(`<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>`)
 )
