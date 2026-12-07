@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 
@@ -37,6 +38,8 @@ type manual struct {
 	adv, raw    *ui.Signal[bool]
 	// editing is the node being changed, "" for a new one.
 	editing string
+	// labelW is the width of the column of labels (labelColumn).
+	labelW float32
 }
 
 // allKeys is every field key of every protocol, and the form's own.
@@ -167,11 +170,12 @@ var (
 	sectionHead  = s.Of(s.FontWeight(s.Semibold), s.TextColor(pal.text), s.MarginTop(4))
 )
 
-// labelWidth is the form's column of labels, as wide as its longest
-// ("Early Data 长度"). It is fixed: MyGo's Form sizes the column to the
-// longest label showing, which moved every control as the protocol or a
-// choice brought a longer label in or took it away.
-const labelWidth = 104
+// The form's labels sit in a column of one width, so that controls line
+// up whatever labels show: MyGo's Form sizes its column to the longest
+// label showing, which moved every control as the protocol or a choice
+// brought a longer label in or took it away. The width is measured, not
+// written down: a label 82 DIPs wide on macOS is 84 on Windows and 102
+// on Linux, whose fonts are wider.
 
 // foldIndent is how far MyGo's Collapsible (v1.0.0-beta.5) indents what
 // it holds: the rows folded under 高级选项 take that off their labels, so
@@ -185,16 +189,11 @@ var (
 	rowError = s.Of(s.FontSize(12), s.TextColor(pal.err), s.MaxWidth(400))
 )
 
-// formRow is one field of the form: its label (none for a check box,
+// formRow is one field of the form: its label, in a column w wide (none for a check box,
 // which says its own words) in the column of labels, its control beside
 // it, with its note and its error below. The label names the control and
 // a click on it focuses it, as a Field's does.
-func formRow(label string, control func() ui.Element, note string, problem func() string) {
-	formRowAt(labelWidth, label, control, note, problem)
-}
-
-// formRowAt is formRow with a column of labels w wide.
-func formRowAt(w float32, label string, control func() ui.Element, note string, problem func() string) {
+func formRow(w float32, label string, control func() ui.Element, note string, problem func() string) {
 	ui.Row().Style(s.Gap(12), s.Align(s.Start), s.Width(s.Fill)).Children(func() {
 		var lbl ui.Element
 		named := label != ""
@@ -229,9 +228,37 @@ func section(name string, rows func()) {
 	})
 }
 
+// labelColumn is the width of the form's column of labels in c's fonts:
+// that of its longest label, of any protocol, those folded under 高级选项
+// with the fold's indent. Check boxes say their words beside the box, out
+// of the column.
+func labelColumn(c *ui.Context) float32 {
+	var w float32
+	measure := func(label string, indent float32) {
+		w = max(w, float32(math.Ceil(float64(c.ShapeText(label, rowLabel, 0).Width)))+indent)
+	}
+	for _, l := range []string{"协议", "名称", "服务器", "端口"} {
+		measure(l, 0)
+	}
+	measure("前置节点", foldIndent)
+	for _, p := range protocol.All() {
+		for _, fd := range p.Fields {
+			switch {
+			case fd.Kind == protocol.Bool:
+			case fd.Section == protocol.Advanced:
+				measure(fd.Label, foldIndent)
+			default:
+				measure(fd.Label, 0)
+			}
+		}
+	}
+	return w
+}
+
 // manualForm is the form's fields: the protocol and address, then its
 // sections, its advanced options and its YAML, folded.
 func (a *app) manualForm(f *manual) {
+	f.labelW = labelColumn(ui.Current())
 	// The YAML follows the form until the user edits it.
 	ui.Watch(func() string { return protocol.YAML(f.config()) }, func(text, _ string) {
 		if !f.edited.Peek() {
@@ -250,14 +277,14 @@ func (a *app) manualForm(f *manual) {
 		return s.MaxHeight(max(240, size.Get().Height-300))
 	})).Children(func() {
 		ui.Column().Style(s.Gap(12), s.PaddingEnd(12)).Children(func() {
-			formRow("协议", func() ui.Element { return a.protoSelect(f) }, "", nil)
-			formRow("名称", func() ui.Element {
+			formRow(f.labelW, "协议", func() ui.Element { return a.protoSelect(f) }, "", nil)
+			formRow(f.labelW, "名称", func() ui.Element {
 				return ui.TextInput(f.vals[protocol.KeyName]).Placeholder("例如：美国自建").Style(s.Width(280)).Label("名称")
 			}, "", nil)
-			formRow("服务器", func() ui.Element {
+			formRow(f.labelW, "服务器", func() ui.Element {
 				return ui.TextInput(f.vals[protocol.KeyServer]).Placeholder("域名或 IP").Style(s.Width(280)).Label("服务器")
 			}, "", func() string { return f.required(protocol.KeyServer) })
-			formRow("端口", func() ui.Element {
+			formRow(f.labelW, "端口", func() ui.Element {
 				return ui.TextInput(f.vals[protocol.KeyPort]).Style(s.Width(100)).Label("端口")
 			}, "", func() string { return f.required(protocol.KeyPort) })
 			ui.DynamicOn(f.proto.Get, func(id string) {
@@ -277,11 +304,11 @@ func (a *app) manualForm(f *manual) {
 			})
 			ui.Collapsible("高级选项", f.adv, func() {
 				ui.Column().Style(s.Gap(12), s.Width(s.Fill)).Children(func() {
-					formRowAt(labelWidth-foldIndent, "前置节点", func() ui.Element { return a.upstreamSelect(f) },
+					formRow(f.labelW-foldIndent, "前置节点", func() ui.Element { return a.upstreamSelect(f) },
 						"先连接前置节点，再经它连接这个节点。常见用法：经机场节点连接住宅 IP 的 SOCKS5。", nil)
 					ui.DynamicOn(f.proto.Get, func(id string) {
 						for _, fd := range inSection(protocol.Find(id), protocol.Advanced) {
-							a.manualFieldAt(labelWidth-foldIndent, f, fd)
+							a.manualFieldAt(f.labelW-foldIndent, f, fd)
 						}
 					})
 				})
@@ -358,7 +385,7 @@ func (a *app) protoSelect(f *manual) ui.Element {
 
 // manualField is one field, showing while it applies. A check box says
 // its own words beside it, out of the column of labels.
-func (a *app) manualField(f *manual, fd protocol.Field) { a.manualFieldAt(labelWidth, f, fd) }
+func (a *app) manualField(f *manual, fd protocol.Field) { a.manualFieldAt(f.labelW, f, fd) }
 
 func (a *app) manualFieldAt(w float32, f *manual, fd protocol.Field) {
 	label := fd.Label
@@ -366,7 +393,7 @@ func (a *app) manualFieldAt(w float32, f *manual, fd protocol.Field) {
 		label = ""
 	}
 	ui.Show(func() bool { return fd.Shows(f.values()) }, func() {
-		formRowAt(w, label, func() ui.Element { return a.manualControl(f, fd) }, fd.Note,
+		formRow(w, label, func() ui.Element { return a.manualControl(f, fd) }, fd.Note,
 			func() string { return f.required(fd.Key) })
 	})
 }

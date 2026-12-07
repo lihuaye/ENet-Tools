@@ -272,39 +272,37 @@ func TestManualControlsStayPut(t *testing.T) {
 	check("HTTP(S)", "用户名")
 }
 
-// Every label of the form fits its column, so none is cut short.
+// Every label of the form fits its column in the fonts at hand, those
+// folded under 高级选项 with the fold's indent: a width written down for
+// macOS's fonts cut labels on Windows and Linux, whose fonts are wider.
 func TestManualLabelsFit(t *testing.T) {
-	room := map[string]float32{"协议": labelWidth, "名称": labelWidth, "服务器": labelWidth, "端口": labelWidth, "前置节点": labelWidth - foldIndent}
+	room := map[string]float32{"协议": 0, "名称": 0, "服务器": 0, "端口": 0, "前置节点": foldIndent}
 	for _, p := range protocol.All() {
 		for _, f := range p.Fields {
 			if f.Kind == protocol.Bool {
 				continue
 			}
-			w := float32(labelWidth)
+			indent := float32(0)
 			if f.Section == protocol.Advanced {
-				w = labelWidth - foldIndent
+				indent = foldIndent
 			}
-			if old, ok := room[f.Label]; !ok || w < old {
-				room[f.Label] = w
-			}
+			room[f.Label] = max(room[f.Label], indent)
 		}
 	}
-	var labels []string
-	for l := range room {
-		labels = append(labels, l)
-	}
+	var column float32
 	tt := ui.NewTester(func() {
+		column = labelColumn(ui.Current())
 		ui.Column().Style(s.Align(s.Start)).Children(func() {
-			for _, l := range labels {
-				ui.Text(l).Style(s.NoWrap(true), s.TextColor(pal.text))
+			for l := range room {
+				ui.Text(l).Style(rowLabel)
 			}
 		})
 	}, 600, 4000)
 	defer tt.Close()
 	tt.Frame()
-	for _, l := range labels {
-		if r, ok := tt.Find(l); !ok || r.W > room[l] {
-			t.Errorf("%q is %v wide, its column %v", l, r.W, room[l])
+	for l, indent := range room {
+		if r, ok := tt.Find(l); !ok || r.W > column-indent {
+			t.Errorf("%q is %v wide, its column %v", l, r.W, column-indent)
 		}
 	}
 }
