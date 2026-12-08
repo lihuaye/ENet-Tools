@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <!-- Drawn for 16 pixels: the globe and a plain E, no node. The square is 13
+       wide, an odd number, so the E's three bars each fall on one row of pixels. -->
+  <rect x="1" y="1" width="13" height="13" rx="3" fill="#2457e6"/>
+  <circle cx="7.5" cy="7.5" r="4.75" fill="none" stroke="#fff" stroke-width="1.5"/>
+  <path d="M5 4.5H10.5M5 7.5H12M5 10.5H10.5M5.5 4V11" fill="none" stroke="#fff" stroke-width="1"/>
+</svg>

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <!-- Drawn for 32 pixels: a closer crop, every edge on a pixel. -->
+  <rect x="3" y="3" width="26" height="26" rx="6" fill="#2457e6"/>
+  <circle cx="16" cy="16" r="9" fill="none" stroke="#fff" stroke-width="2"/>
+  <path d="M16 7a4 9 0 0 0 0 18" fill="none" stroke="#fff" stroke-width="1.75"/>
+  <path d="M12.7 11H23.5M12 16H25M12.7 21H23.5" fill="none" stroke="#fff" stroke-width="2"/>
+  <circle cx="25" cy="16" r="2.75" fill="#7ee0ff" stroke="#2457e6" stroke-width="1.5"/>
+</svg>

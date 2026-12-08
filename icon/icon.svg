@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 100 100">
+  <!-- The app's icon for Windows and Linux, which leave an icon its own shape: it fills the square. -->
+  <rect width="100" height="100" rx="22.5" fill="#2457e6"/>
+  <!-- A globe whose left meridian and three parallels spell E. -->
+  <circle cx="50" cy="50" r="30" fill="none" stroke="#fff" stroke-width="6.5"/>
+  <path d="M50 20a14 30 0 0 0 0 60M38 35H76M36 50H80M38 65H76" fill="none" stroke="#fff" stroke-width="5"/>
+  <!-- A node, lit, where the equator meets the globe's edge. -->
+  <circle cx="80" cy="50" r="6.5" fill="#7ee0ff" stroke="#2457e6" stroke-width="3.5"/>
+</svg>

@@ -8,7 +8,8 @@ import (
 	"enet-tools/internal/logs"
 )
 
-// trayIcon is a plug, black on clear: macOS tints it for the menu bar.
+// trayIcon is the app's globe with its E, black on clear: macOS tints it
+// for the menu bar. icon/build.sh renders it from icon/tray.svg.
 //
 //go:embed resources/tray.png
 var trayIcon []byte

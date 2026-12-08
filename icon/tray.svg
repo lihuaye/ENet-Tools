@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <!-- The tray's icon, black on clear: 16 points at two pixels each. The
+       systems tint it: macOS for the menu bar, Windows and Linux white on dark. -->
+  <defs>
+    <mask id="node">
+      <rect width="32" height="32" fill="#fff"/>
+      <circle cx="28.5" cy="16" r="4.5" fill="#000"/>
+    </mask>
+  </defs>
+  <g mask="url(#node)" fill="none" stroke="#000">
+    <circle cx="16" cy="16" r="12.5" stroke-width="3"/>
+    <path d="M16 3.5a6 12.5 0 0 0 0 25" stroke-width="2.5"/>
+    <path d="M10.7 10H27M10 16H28.5M10.7 22H27" stroke-width="2"/>
+  </g>
+  <circle cx="28.5" cy="16" r="3" fill="#000"/>
+</svg>

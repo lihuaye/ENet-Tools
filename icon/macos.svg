@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- The same drawing on macOS's grid: an 824 square in the 1024 one, with the shadow macOS icons carry. -->
+  <defs>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#000" flood-opacity=".3"/>
+    </filter>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185.4" fill="#2457e6" filter="url(#shadow)"/>
+  <g transform="translate(100 100) scale(8.24)">
+    <circle cx="50" cy="50" r="30" fill="none" stroke="#fff" stroke-width="6.5"/>
+    <path d="M50 20a14 30 0 0 0 0 60M38 35H76M36 50H80M38 65H76" fill="none" stroke="#fff" stroke-width="5"/>
+    <circle cx="80" cy="50" r="6.5" fill="#7ee0ff" stroke="#2457e6" stroke-width="3.5"/>
+  </g>
+</svg>
