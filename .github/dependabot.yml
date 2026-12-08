@@ -1,0 +1,18 @@
+# Opens a pull request when MyGo publishes a version; Test then builds and
+# tests it on Linux, macOS and Windows. Nothing merges on its own: a beta may
+# change what the tests do not see, as the layout.
+#
+# While go.mod pins a prerelease Dependabot follows prereleases, and from
+# 1.0.0 on only releases.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      # Every day, weekends too, which "daily" leaves out.
+      interval: cron
+      cronjob: "0 9 * * *"
+      timezone: Asia/Shanghai
+    # MyGo alone: Mihomo and the rest are upgraded by hand.
+    allow:
+      - dependency-name: github.com/egoist/mygo

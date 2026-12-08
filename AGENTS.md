@@ -14,6 +14,8 @@ ENet Tools turns proxy nodes (anytls, vless, hysteria2 …) into local SOCKS5 / 
 
 Follow the `mygo-maintenance` skill in `.agents/skills/` (`go tool mygo install-skills` installs it; run it again after upgrading MyGo). Check an API against the pinned MyGo source before using it: v1.0's signals differ from v0.11's immediate mode.
 
+Dependabot opens a pull request for each new MyGo version, checking every day (`.github/dependabot.yml`), and merges nothing. Before merging one, on its branch: run `go tool mygo install-skills` and commit what it changes, and compare the frames `ENET_FRAMES` saves with those of `main`, since a beta may move the layout and no test sees it.
+
 ## Reference app
 
 Lay out, build, test and release as [egoist/mygo-music](https://github.com/egoist/mygo-music) does, and borrow its UI patterns: `main.go` calls `app.Run()`; `internal/app` holds `app.go`, one `ui_*.go` per screen and `ui_kit.go` (palette, themes, shared controls); logic without a view lives in `internal/<domain>`. When unsure how to do something, read how it does it, outside this repository.
