@@ -194,7 +194,7 @@ func (a *app) settingsPage() {
 	ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Padding(8, 32, 32, 20), s.Gap(20), s.MaxWidth(760)).Children(func() {
 			group("通用",
-				setting("登录时启动 "+mygo.App.Name(), "", nil, toggle(login, "登录时启动")),
+				setting("登录时启动 "+mygo.App.Name(), "登录后自动启动，只待在"+trayPlace+"，不打开窗口。", nil, toggle(login, "登录时启动")),
 				setting("启动时自动开启端口", "关掉后，打开程序时所有端口都是停止的，需要手动开启。", nil, toggle(auto, "启动时自动开启端口")),
 				setting("外观", "", nil, func() {
 					ui.Segmented(look, "跟随系统", "浅色", "深色").Label("外观")

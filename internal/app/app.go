@@ -157,6 +157,10 @@ func Run() error {
 		// The window opens in the appearance the user chose, not the
 		// system's first.
 		setAppearance(a.settings.Peek().Appearance)
+		// Started by the system as the user logged in, the app stays in the
+		// menu bar: nobody asked for its window. Its view is made all the
+		// same, and with it the ports open.
+		quiet := mygo.App.WasOpenedAtLogin()
 		a.win = mygo.NewWindow(mygo.WindowOptions{
 			Title:     mygo.App.Name(),
 			Width:     1180,
@@ -177,9 +181,13 @@ func Run() error {
 			// The window's color before the view draws: no white flash on a
 			// dark desktop.
 			BackgroundColor: fmt.Sprintf("light-dark(%s, %s)", lightPalette.bgHex, darkPalette.bgHex),
+			Hidden:          quiet,
 			Content:         ui.View(a.view),
 		})
-		a.keepInTray()
+		// Without a tray nothing would lead to a window that never showed.
+		if !a.keepInTray() && quiet {
+			a.show()
+		}
 	})
 	return mygo.App.Run()
 }

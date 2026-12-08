@@ -24,11 +24,20 @@ var trayIcon []byte
 // bar. The notification areas of Windows and Linux show the icon alone.
 var trayTitled = runtime.GOOS == "darwin"
 
+// trayPlace is what the system calls where the tray's icon is.
+var trayPlace = func() string {
+	if runtime.GOOS == "darwin" {
+		return "菜单栏"
+	}
+	return "托盘"
+}()
+
 // keepInTray keeps the app in the menu bar (the notification area on
 // Windows) with its window closed: the ports a browser profile uses go on
 // working. Closing the window hides it; the tray's menu, the Dock's icon
-// or starting the app again brings it back, and the menu quits.
-func (a *app) keepInTray() {
+// or starting the app again brings it back, and the menu quits. It reports
+// whether there is a tray: a system may have none to give.
+func (a *app) keepInTray() bool {
 	quitting := false // OnBeforeQuit and OnClose run on the main thread
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { quitting = true })
 	off := a.win.OnClose(func(e *mygo.CloseEvent) {
@@ -65,9 +74,10 @@ func (a *app) keepInTray() {
 		// Without a tray, closing the window would leave no way back.
 		logs.Warnf("托盘图标无法显示，关闭窗口时不再隐藏到托盘：%v", err)
 		off()
-		return
+		return false
 	}
 	a.tray = t
+	return true
 }
 
 // show brings the window back and to the front.
