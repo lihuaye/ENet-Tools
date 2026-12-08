@@ -112,6 +112,14 @@ type exit struct {
 	err error
 }
 
+// where says an exit that was found: its country, when known, and its IP.
+func (e exit) where() string {
+	if e.Country != "" {
+		return e.Country + " " + e.IP
+	}
+	return e.IP
+}
+
 // checkExits asks where the traffic of the ports at ps comes out, those
 // open and not asked already; each answer shows as it comes back.
 func (a *app) checkExits(ps ...int) {

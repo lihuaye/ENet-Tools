@@ -6,10 +6,12 @@ package app
 import (
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo"
 	_ "github.com/egoist/mygo/locales/zh-Hans" // MyGo's own strings in Chinese
@@ -47,6 +49,21 @@ type app struct {
 	testing      *ui.Set[string]
 	exits        *ui.Signal[map[int]exit]
 	exitChecking *ui.Set[int]
+	// activity is what each port carries now, by port, the idle ones left
+	// out. counted is what the engine had counted at the last reading, and
+	// sampled when that was; only the main thread touches them. Kept in
+	// memory only.
+	activity *ui.Signal[map[int]activity]
+	counted  map[int]engine.Stats
+	sampled  time.Time
+	// tray is the icon in the menu bar: nil until it is made, and under
+	// tests. trayItems and trayTitle are the menu and the words it shows,
+	// which the view draws; post runs what the menu asks for as a handler
+	// of the window's, set as the view is made.
+	tray      *mygo.Tray
+	trayItems []*mygo.MenuItem
+	trayTitle string
+	post      func(func())
 	// logLines is the log's last entries, as the log page lists them, and
 	// logDir where its file is; "" when it has none, as under tests.
 	logLines *ui.Signal[[]logs.Entry]
@@ -93,6 +110,7 @@ func newApp() *app {
 		testing:      ui.NewSet[string](),
 		exits:        ui.NewSignalFunc(map[int]exit{}, nil),
 		exitChecking: ui.NewSet[int](),
+		activity:     ui.NewSignalFunc(map[int]activity{}, func(x, y map[int]activity) bool { return maps.Equal(x, y) }),
 		logLines:     ui.NewSignalFunc[[]logs.Entry](nil, nil),
 		page:         ui.NewSignal("all"),
 		query:        ui.NewSignal(""),

@@ -157,13 +157,11 @@ func (a *app) logsEmpty() {
 	})
 }
 
-// logTools are the log page's tools in the top bar: the search, the level,
-// and what to do with the list.
-func (a *app) logTools() {
-	ui.SearchField(a.query).Placeholder("搜索内容、端口或级别").Style(s.Width(240)).Label("搜索日志")
-	ui.Spacer()
-	// The select holds the level's name; the settings hold the level, which
-	// the empty page's button changes too.
+// levelSelect is the select of the least level recorded, which the log
+// page's bar and the settings both show. It holds the level's name; the
+// settings hold the level, which the empty page's button changes too, and
+// each of the two selects for the other.
+func (a *app) levelSelect() ui.Element {
 	name := ui.NewSignal(levelName(logs.ParseLevel(a.settings.Peek().LogLevel)))
 	ui.Watch(func() string { return levelName(a.logLevel()) }, func(v, _ string) { name.Set(v) })
 	ui.Watch(name.Get, func(v, _ string) {
@@ -171,18 +169,21 @@ func (a *app) logTools() {
 			a.setLogLevel(logs.Levels[i])
 		}
 	})
+	return ui.Select(name, levelNames).Label("日志级别").
+		Tooltip("只记录这个级别和比它更严重的日志，和 Mihomo 的 log-level 一样")
+}
+
+// logTools are the log page's tools in the top bar: the search, the level,
+// and what to do with the list.
+func (a *app) logTools() {
+	ui.SearchField(a.query).Placeholder("搜索内容、端口或级别").Style(s.Width(240)).Label("搜索日志")
+	ui.Spacer()
 	ui.Text("级别").Style(noteText, s.NoWrap(true))
-	ui.Select(name, levelNames).Label("日志级别").
-		Tooltip("只记录这个级别和比它更严重的日志，和 Mihomo 的 log-level 一样").
-		Style(s.MinWidth(88), s.Height(30), s.MarginEnd(4))
+	a.levelSelect().Style(s.MinWidth(88), s.Height(30), s.MarginEnd(4))
 	iconBtn(icCopy, "复制日志", "复制列表里的日志", a.copyLog)
 	iconBtn(icEraser, "清空日志", "清空这里的列表，日志文件不受影响", logs.Default().Clear)
 	if a.logDir != "" {
-		iconBtn(icFolder, "打开日志目录", "打开日志文件所在的目录", func() {
-			if err := openFolder(a.logDir); err != nil {
-				ui.Current().Toast("打不开日志目录：" + err.Error())
-			}
-		})
+		iconBtn(icFolder, "打开日志目录", "打开日志文件所在的目录", func() { showFolder(a.logDir) })
 	}
 }
 

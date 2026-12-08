@@ -91,6 +91,11 @@ type Settings struct {
 	TestURL   string `json:"testURL"`
 	// Appearance is "system", "light" or "dark".
 	Appearance string `json:"appearance"`
+	// TrayDown and TrayUp show what the ports download and what they
+	// upload, all together, beside the tray's icon, where the system shows
+	// words there (macOS). Each is on its own: either, both or neither.
+	TrayDown bool `json:"trayDown,omitempty"`
+	TrayUp   bool `json:"trayUp,omitempty"`
 	// LogLevel is the least that is recorded in the log, under Mihomo's
 	// names for its own log-level: "debug", "info", "warning", "error" or
 	// "silent". Settings saved before there was a log have none, which

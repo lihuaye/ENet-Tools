@@ -5,24 +5,111 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"enet-tools/internal/logs"
 	"enet-tools/internal/model"
 	"enet-tools/internal/ports"
 )
 
 var appearances = []string{"system", "light", "dark"}
 
+// Whether the system starts the app as the user logs in: the system keeps
+// it (macOS's login items, Windows' Run entries, an autostart entry on
+// Linux), not the settings' file. Variables, which tests swap.
+var (
+	openAtLogin    = func() bool { return mygo.App.OpenAtLogin() }
+	setOpenAtLogin = func(on bool) error { return mygo.App.SetOpenAtLogin(on) }
+)
+
+// The settings page is groups of cards: a heading, and under it a card
+// with a row for each setting, what it sets at the row's start and its
+// control at the end, where the controls of a card line up.
+var (
+	groupTitle = s.Of(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(pal.text), s.Padding(0, 4, 6))
+	groupCard  = s.Of(s.Width(s.Fill), s.Radius(10), s.Background(pal.well))
+	cardRule   = s.Of(s.Height(1), s.MarginX(14), s.Background(pal.line))
+	cardRow    = s.Of(s.Width(s.Fill), s.MinHeight(44), s.Padding(9, 14), s.Gap(16), s.Align(s.Center))
+)
+
+// group is a heading over a card of rows, a line between one row and the
+// next. A row that is nil is left out: some settings are for one system.
+func group(title string, rows ...func()) {
+	ui.Column().Style(s.Width(s.Fill)).Children(func() {
+		ui.Text(title).Style(groupTitle)
+		ui.Column().Style(groupCard).Children(func() {
+			first := true
+			for _, row := range rows {
+				if row == nil {
+					continue
+				}
+				if !first {
+					ui.Box().Style(cardRule)
+				}
+				first = false
+				row()
+			}
+		})
+	})
+}
+
+// setting is a row of a card: what it sets, under that what that means
+// (note, "" for none) and what is wrong with what was typed (fail, nil for
+// a setting that cannot be wrong), and its control at the row's end.
+func setting(title, note string, fail func() string, control func()) func() {
+	return func() {
+		ui.Row().Style(cardRow).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+				ui.Text(title).Style(s.TextColor(pal.text))
+				if note != "" {
+					ui.Text(note).Style(noteText)
+				}
+				if fail != nil {
+					ui.Show(func() bool { return fail() != "" }, func() { ui.Text(fail).Style(rowError) })
+				}
+			})
+			ui.Row().Style(s.NoShrink(true), s.Gap(8), s.Align(s.Center)).Children(control)
+		})
+	}
+}
+
+// folder is a row that says where files are kept, with a button that
+// shows the place in the system's file manager.
+func folder(title, dir, note, button string) func() {
+	return func() {
+		ui.Row().Style(cardRow).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+				ui.Text(title).Style(s.TextColor(pal.text))
+				ui.Text(dir).Style(addrText, s.SingleLine(false)).Selectable()
+				if note != "" {
+					ui.Text(note).Style(noteText)
+				}
+			})
+			ui.Button("打开目录").Label(button).Style(s.NoShrink(true)).OnClick(func() { showFolder(dir) })
+		})
+	}
+}
+
+// showFolder shows dir in the system's file manager, or says why not.
+func showFolder(dir string) {
+	if err := openFolder(dir); err != nil {
+		ui.Current().Toast("打不开目录：" + err.Error())
+	}
+}
+
 // settingsPage changes the settings as they are edited: each valid change
-// is saved at once, and one that is not says why beside it.
+// is saved at once, and one that is not says why under its name.
 func (a *app) settingsPage() {
 	st := a.settings.Peek()
 	from, to := ui.NewSignal(strconv.Itoa(st.PortFrom)), ui.NewSignal(strconv.Itoa(st.PortTo))
 	typ := ui.NewSignal(max(0, indexType(st.DefaultType)))
 	auto := ui.NewSignal(st.Autostart)
 	look := ui.NewSignal(max(0, indexOfString(appearances, st.Appearance)))
+	trayDown, trayUp := ui.NewSignal(st.TrayDown), ui.NewSignal(st.TrayUp)
 	testURL := ui.NewSignal(st.TestURL)
+	login := ui.NewSignal(openAtLogin())
 
 	set := func(change func(*model.Settings)) {
 		v := a.settings.Peek()
@@ -57,6 +144,8 @@ func (a *app) settingsPage() {
 	ui.Watch(typ.Get, func(v, _ int) { set(func(s *model.Settings) { s.DefaultType = proxyTypes[v] }) })
 	ui.Watch(auto.Get, func(v, _ bool) { set(func(s *model.Settings) { s.Autostart = v }) })
 	ui.Watch(look.Get, func(v, _ int) { set(func(s *model.Settings) { s.Appearance = appearances[v] }) })
+	ui.Watch(trayDown.Get, func(v, _ bool) { set(func(s *model.Settings) { s.TrayDown = v }) })
+	ui.Watch(trayUp.Get, func(v, _ bool) { set(func(s *model.Settings) { s.TrayUp = v }) })
 	urlError := func() string {
 		if !isURL(testURL.Get()) {
 			return "请输入 http:// 或 https:// 开头的地址"
@@ -68,35 +157,82 @@ func (a *app) settingsPage() {
 			set(func(s *model.Settings) { s.TestURL = strings.TrimSpace(v) })
 		}
 	})
+	// The system may refuse, as it does an app that is not installed: the
+	// switch goes back to what the system has, and says why.
+	ui.Watch(login.Get, func(on, _ bool) {
+		if on == openAtLogin() {
+			return
+		}
+		if err := setOpenAtLogin(on); err != nil {
+			logs.Warnf("登录时启动没有设置成功：%v", err)
+			ui.Current().Toast("登录时启动没有设置成功：" + err.Error())
+			login.Set(!on)
+		}
+	})
+
+	toggle := func(on *ui.Signal[bool], name string) func() {
+		return func() { ui.Switch(on, "").Label(name) }
+	}
+	defaultURL := model.DefaultSettings().TestURL
+	version := mygo.App.Version()
+	if version == "" {
+		version = "开发版"
+	}
+	// Rows for one system, or for an app that keeps files, are nil elsewhere.
+	var trayDownRow, trayUpRow, logFolder, dataFolder func()
+	if trayTitled {
+		trayDownRow = setting("显示下载速度", "所有端口加起来的下载速度，显示在菜单栏图标旁。", nil, toggle(trayDown, "显示下载速度"))
+		trayUpRow = setting("显示上传速度", "所有端口加起来的上传速度。", nil, toggle(trayUp, "显示上传速度"))
+	}
+	if a.logDir != "" {
+		logFolder = folder("日志文件", a.logDir, "", "打开日志目录")
+	}
+	if a.store != nil {
+		dataFolder = folder("数据目录", a.store.Dir, "节点、端口和设置以 JSON 文件保存在这里，每个文件都保留上一次的备份（.bak）。", "打开数据目录")
+	}
 
 	ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-		ui.Column().Style(s.Padding(12, 32, 32, 20), s.Gap(16), s.MaxWidth(640)).Children(func() {
-			ui.Form(func() {
-				ui.Field("自动分配端口", func() {
-					ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-						ui.TextInput(from).Style(s.Width(96)).Label("起始端口")
-						ui.Text("到").Style(noteText)
-						ui.TextInput(to).Style(s.Width(96)).Label("结束端口")
-					})
-				}).Description("转为代理时，从这个范围里找第一个空闲端口。已经分配的端口不受影响。").Error(rangeError)
-				ui.Field("默认类型", func() {
-					ui.Segmented(typ, "Mixed", "SOCKS5", "HTTP").Label("默认代理类型").Style(s.AlignSelf(s.Start))
-				})
-				ui.Field("测速地址", func() {
-					ui.TextInput(testURL).Style(s.Width(360)).Label("测速地址")
-				}).Description("测速时经节点请求这个地址，计算从连接到收到回应的时间。").Error(urlError)
-				ui.Field("启动时", func() {
-					ui.Switch(auto, "自动开启上次在运行的端口")
-				}).Description("关掉后，打开程序时所有端口都是停止的，需要手动开启。")
-				ui.Field("外观", func() {
-					ui.Segmented(look, "跟随系统", "浅色", "深色").Label("外观").Style(s.AlignSelf(s.Start))
-				})
-				if a.store != nil {
-					ui.Field("数据目录", func() {
-						ui.Text(a.store.Dir).Style(addrText, s.SingleLine(false)).Selectable()
-					}).Description("节点、端口和设置以 JSON 文件保存在这里，每个文件都保留上一次的备份（.bak）。")
-				}
-			})
+		ui.Column().Style(s.Padding(8, 32, 32, 20), s.Gap(20), s.MaxWidth(760)).Children(func() {
+			group("通用",
+				setting("登录时启动 "+mygo.App.Name(), "", nil, toggle(login, "登录时启动")),
+				setting("启动时自动开启端口", "关掉后，打开程序时所有端口都是停止的，需要手动开启。", nil, toggle(auto, "启动时自动开启端口")),
+				setting("外观", "", nil, func() {
+					ui.Segmented(look, "跟随系统", "浅色", "深色").Label("外观")
+				}),
+			)
+			if trayTitled {
+				group("菜单栏", trayDownRow, trayUpRow)
+			}
+			group("端口",
+				setting("自动分配范围", "转为代理时，从这个范围里找第一个空闲端口。已经分配的端口不受影响。", rangeError, func() {
+					ui.TextInput(from).Style(s.Width(84)).Label("起始端口")
+					ui.Text("到").Style(noteText)
+					ui.TextInput(to).Style(s.Width(84)).Label("结束端口")
+				}),
+				setting("默认类型", "Mixed 同时支持 SOCKS5 和 HTTP，一般选它。", nil, func() {
+					ui.Segmented(typ, "Mixed", "SOCKS5", "HTTP").Label("默认代理类型")
+				}),
+			)
+			group("测速",
+				setting("测速地址", "测速时经节点请求这个地址，计算从连接到收到回应的时间。", urlError, func() {
+					ui.TextInput(testURL).Style(s.Width(300)).Label("测速地址")
+					ui.Button("恢复默认").Label("恢复默认测速地址").
+						Disabled(func() bool { return strings.TrimSpace(testURL.Get()) == defaultURL }).
+						OnClick(func() { testURL.Set(defaultURL) })
+				}),
+			)
+			group("日志",
+				setting("记录级别", "只记录这个级别和比它更严重的日志，和 Mihomo 的 log-level 一样。", nil, func() {
+					a.levelSelect().Style(s.MinWidth(96))
+				}),
+				logFolder,
+			)
+			if dataFolder != nil {
+				group("数据", dataFolder)
+			}
+			group("关于",
+				setting("版本", "", nil, func() { ui.Text(version).Style(noteText, s.FontFeatures("tnum")).Selectable() }),
+			)
 		})
 	})
 }

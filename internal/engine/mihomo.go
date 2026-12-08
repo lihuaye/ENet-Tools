@@ -164,6 +164,11 @@ type running struct {
 
 func (r *running) Addr() string { return r.ln.Address() }
 
+func (r *running) Stats() Stats {
+	t := r.tunnel
+	return Stats{Conns: int(t.open.Load()), Up: t.up.Load(), Down: t.down.Load()}
+}
+
 func (r *running) Stop() error {
 	var err error
 	r.once.Do(func() {
@@ -188,6 +193,11 @@ type tunnel struct {
 	mu     sync.Mutex
 	conns  map[net.Conn]struct{}
 	closed bool
+
+	// open counts the clients' connections in hand, and up and down the
+	// bytes passed to the node and back, for Stats.
+	open     atomic.Int64
+	up, down atomic.Int64
 }
 
 var _ C.Tunnel = (*tunnel)(nil)
@@ -253,6 +263,8 @@ func (t *tunnel) HandleTCPConn(conn net.Conn, metadata *C.Metadata) {
 		return
 	}
 	defer t.untrack(conn)
+	t.open.Add(1)
+	defer t.open.Add(-1)
 	if !metadata.Valid() {
 		logs.Warnf("[Metadata] not valid: %#v", metadata)
 		return
@@ -295,8 +307,13 @@ func (t *tunnel) HandleTCPConn(conn net.Conn, metadata *C.Metadata) {
 		}
 		_, _ = bc.Discard(len(buf))
 		client, sent = bc, len(buf) > 0
+		t.up.Add(int64(len(buf)))
 	}
-	t.silent(metadata, relay(client, remote, sent), time.Since(made))
+	// Counted as it passes, not as the connection ends: a download shows
+	// while it runs. The copies still see through the counter to the node's
+	// own connection, for the ways of copying it offers.
+	counted := bufio.NewInt64CounterConn(remote, []*atomic.Int64{&t.down}, []*atomic.Int64{&t.up})
+	t.silent(metadata, relay(client, counted, sent), time.Since(made))
 }
 
 // relayed is how a relay went.

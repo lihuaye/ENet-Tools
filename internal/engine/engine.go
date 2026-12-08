@@ -36,6 +36,18 @@ type Running interface {
 	Addr() string
 	// Stop closes the port and every connection through it.
 	Stop() error
+	// Stats is what the port carries now and has carried since it opened.
+	Stats() Stats
+}
+
+// Stats counts a port's traffic.
+type Stats struct {
+	// Conns is the connections open: those a client made that have not
+	// ended, the ones still reaching their node among them.
+	Conns int
+	// Up is the bytes sent to the node since the port opened, and Down
+	// those come back from it.
+	Up, Down int64
 }
 
 // listenAddr is where m listens, refusing to open beyond this computer

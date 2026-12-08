@@ -48,6 +48,11 @@ func (a *app) view() {
 	// settings) starts with an empty one; within the node lists it stays.
 	ui.Watch(func() string { return pageKind(a.page.Get()) }, func(_, _ string) { a.query.Set("") })
 	a.followLog()
+	// The tray lives outside the window: its menu asks through post, and
+	// an effect draws it, and the speed beside its icon, as the ports change.
+	a.post = c.Post
+	a.followTraffic()
+	ui.Effect(func() { a.showTray(a.trayMenu(), a.traySpeed()) })
 	// Where the window shows its material, the root paints nothing, so the
 	// sidebar shows it; the content paints its own background.
 	vib := c.Vibrancy()
@@ -267,6 +272,11 @@ func (a *app) topBar() {
 			switch kind {
 			case "ports":
 				ui.SearchField(a.query).Placeholder("搜索端口或节点").Style(s.Width(240)).Label("搜索端口")
+				// What all the ports carry, while they carry anything; it
+				// gives way to the tools when the bar is short of room.
+				ui.Text(func() string { return total(a.activity.Get()).note() }).
+					Style(noteText, s.FontFeatures("tnum"), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.MarginStart(4)).
+					Label("全部端口的活动")
 				ui.Spacer()
 				iconBtn(icLocate, "查询出口 IP", "查询所有在线端口的出口 IP", func() { a.checkExits() })
 				iconBtn(icPlay, "全部启动", "启动所有端口", func() { a.setEnabled(true) })

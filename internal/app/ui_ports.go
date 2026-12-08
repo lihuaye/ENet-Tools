@@ -16,6 +16,7 @@ var portColumns = []ui.TableColumn{
 	{Title: "端口", ID: "port", Width: 180},
 	{Title: "节点", ID: "node", MinWidth: 150},
 	{Title: "出口", ID: "exit", Width: 150},
+	{Title: "活动", ID: "activity", Width: 156},
 	{Title: "状态", ID: "state", Width: 150},
 	{Title: "监听", ID: "listen", Width: 110},
 	{Title: "", ID: "actions", Width: 48, Align: s.End},
@@ -23,14 +24,17 @@ var portColumns = []ui.TableColumn{
 
 // portColumnsFor is the columns that fit beside the sidebar, dropped in an
 // order of our choosing: where a port listens first, then its state, which
-// its dot says too (the ⋯ menu retries it). The port, its node and its
-// exit always stay.
+// its dot says too (the ⋯ menu retries it), then what it carries, which
+// the tray's menu says too. The port, its node and its exit always stay,
+// and the node keeps room for its name.
 func portColumnsFor(room float32) (set string, cols []ui.TableColumn) {
 	drop := map[string]bool{}
 	switch {
 	case room < 760:
-		set, drop["listen"], drop["state"] = "compact", true, true
-	case room < 900:
+		set, drop["listen"], drop["state"], drop["activity"] = "compact", true, true, true
+	case room < 910:
+		set, drop["listen"], drop["state"] = "no-state", true, true
+	case room < 1060:
 		set, drop["listen"] = "no-listen", true
 	default:
 		set = "full"
@@ -124,6 +128,8 @@ func (a *app) portsTable(cols []ui.TableColumn) {
 			})
 		case "exit":
 			a.exitCell(m)
+		case "activity":
+			a.activityCell(m)
 		case "listen":
 			where := "仅本机"
 			if m.Listen != loopback {
@@ -191,6 +197,27 @@ func (a *app) retry() {
 	ui.Current().Toast("端口已启动")
 }
 
+// activityCell says what a port carries now: its connections over its
+// rates, 空闲 for one open with nothing through it, a dash for one that is
+// not open.
+func (a *app) activityCell(m model.Mapping) {
+	ui.Dynamic(func() {
+		v := a.activity.Get()[m.Port]
+		st, _ := a.state(m)
+		switch {
+		case st != stateOn:
+			ui.Text("—").Style(addrText)
+		case v.idle():
+			ui.Text("空闲").Style(addrText)
+		default:
+			ui.Column().Style(s.MinWidth(0), s.Gap(1)).Label(fmt.Sprintf("端口 %d 的活动", m.Port)).Children(func() {
+				ui.Text(fmt.Sprintf("%d 个连接", v.conns)).Style(s.FontSize(12.5), s.TextColor(pal.text), s.FontFeatures("tnum"), s.NoWrap(true))
+				ui.Text(v.rates()).Style(addrText, s.FontSize(11.5))
+			})
+		}
+	})
+}
+
 // exitCell says where a port's traffic comes out: the exit's country and
 // IP, as Cloudflare sees them, asked as the port is made or from its menu.
 func (a *app) exitCell(m model.Mapping) {
@@ -204,10 +231,8 @@ func (a *app) exitCell(m model.Mapping) {
 			return "—", pal.faint, "在 ⋯ 菜单里查询出口 IP"
 		case e.err != nil:
 			return "查询失败", pal.err, e.err.Error()
-		case e.Country != "":
-			return e.Country + " " + e.IP, pal.text, ""
 		}
-		return e.IP, pal.text, ""
+		return e.where(), pal.text, ""
 	}
 	ui.Text(func() string { t, _, _ := text(); return t }).
 		Style(addrText, s.Dynamic(func() s.Attr { _, c, _ := text(); return s.TextColor(c) })).

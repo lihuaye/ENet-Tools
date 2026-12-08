@@ -31,6 +31,8 @@ type fakeEngine struct {
 	open map[int]model.Node
 	via  map[int][]model.Node // what each open port's node is reached through
 	fail map[int]error        // ports that will not open, and why
+	// carried is what each open port says it has carried, set by a test.
+	carried map[int]engine.Stats
 }
 
 type fakeRunning struct {
@@ -38,8 +40,9 @@ type fakeRunning struct {
 	port int
 }
 
-func (r fakeRunning) Addr() string { return fmt.Sprintf("127.0.0.1:%d", r.port) }
-func (r fakeRunning) Stop() error  { delete(r.e.open, r.port); return nil }
+func (r fakeRunning) Addr() string        { return fmt.Sprintf("127.0.0.1:%d", r.port) }
+func (r fakeRunning) Stop() error         { delete(r.e.open, r.port); return nil }
+func (r fakeRunning) Stats() engine.Stats { return r.e.carried[r.port] }
 
 func (e *fakeEngine) start(m model.Mapping, n model.Node, via ...model.Node) (engine.Running, error) {
 	if err := e.fail[m.Port]; err != nil {
@@ -56,7 +59,7 @@ func (e *fakeEngine) start(m model.Mapping, n model.Node, via ...model.Node) (en
 // fakes swaps the engine and the port probe (busy are the ports other
 // programs hold) and returns the engine, and what puts them back.
 func fakes(busy ...int) (*fakeEngine, func()) {
-	e := &fakeEngine{open: map[int]model.Node{}, via: map[int][]model.Node{}, fail: map[int]error{}}
+	e := &fakeEngine{open: map[int]model.Node{}, via: map[int][]model.Node{}, fail: map[int]error{}, carried: map[int]engine.Stats{}}
 	undoStart := swap(&startPort, e.start)
 	undoProbe := swap(&probePort, func(port int) error {
 		if slices.Contains(busy, port) {
@@ -80,6 +83,11 @@ func fakes(busy ...int) (*fakeEngine, func()) {
 	// No system dialog opens, and the clipboard holds no picture.
 	undoOpen := swap(&openPictures, func() ([]string, error) { return nil, nil })
 	undoClip := swap(&clipboardPicture, func() []byte { return nil })
+	// The system is not asked to start the app at login: a variable holds
+	// what it would.
+	atLogin := false
+	undoLogin := swap(&openAtLogin, func() bool { return atLogin })
+	undoSetLogin := swap(&setOpenAtLogin, func(on bool) error { atLogin = on; return nil })
 	return e, func() {
 		undoStart()
 		undoProbe()
@@ -90,6 +98,8 @@ func fakes(busy ...int) (*fakeEngine, func()) {
 		undoBackground()
 		undoOpen()
 		undoClip()
+		undoLogin()
+		undoSetLogin()
 	}
 }
 
