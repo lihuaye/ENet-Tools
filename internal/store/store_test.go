@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 
 	"enet-tools/internal/model"
 )
@@ -100,5 +101,23 @@ func TestFilesArePrivate(t *testing.T) {
 		if perm := fi.Mode().Perm(); perm&0o077 != 0 {
 			t.Errorf("%s is %v, readable by others", filepath.Base(p), perm)
 		}
+	}
+}
+
+// The time the app quit for an update is read once: taking it forgets it,
+// its backup too, which load would otherwise fall back to at every start.
+func TestTakeRelaunchForgets(t *testing.T) {
+	s := open(t)
+	first, second := time.Unix(1_000_000, 0), time.Unix(1_000_060, 0)
+	for _, at := range []time.Time{first, second} { // the second keeps a .bak
+		if err := s.SaveRelaunch(at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if at, err := s.TakeRelaunch(); err != nil || !at.Equal(second) {
+		t.Fatalf("TakeRelaunch = %v, %v; want %v", at, err, second)
+	}
+	if at, err := s.TakeRelaunch(); err != nil || !at.IsZero() {
+		t.Errorf("TakeRelaunch again = %v, %v; want the zero time", at, err)
 	}
 }

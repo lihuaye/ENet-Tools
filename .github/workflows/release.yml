@@ -1,9 +1,11 @@
-# Pushing a tag such as v0.1.0 builds the app for macOS, Windows and Linux
-# and publishes it as the GitHub release of that tag. The tag must be the
-# version in mygo.json, and CHANGELOG.md must have a section for it, which
-# becomes the release notes. The release stays a draft until every platform
-# has uploaded its files, so a failed build never publishes a release that
-# lacks a platform: fix it, then re-run the failed jobs.
+# Pushing a tag such as v0.2.0 builds the app for macOS, Windows and Linux
+# and publishes it as the GitHub release of that tag, with the signed
+# updates that installed apps download: they read the manifests of the
+# latest release. The tag must be the version in mygo.json, and
+# CHANGELOG.md must have a section for it, which becomes the release notes
+# and what the update window shows. The release stays a draft until every
+# platform has uploaded its files, so neither people nor installed apps see
+# a release that lacks a platform: fix it, then re-run the failed jobs.
 name: Release
 
 on:
@@ -60,6 +62,8 @@ jobs:
           - Windows：SmartScreen 提示时点「更多信息」→「仍要运行」。
           - macOS：提示无法验证开发者时，到「系统设置 → 隐私与安全性」点「仍要打开」；或在终端运行 `xattr -dr com.apple.quarantine "/Applications/ENet Tools.app"`。
 
+          已经装好的程序会自己检查更新。`update-*.json`、`.delta` 和 macOS、Windows 的 `.tar.gz` 是自动更新用的，不用下载。
+
           `SHA256SUMS` 是各文件的校验和：`sha256sum -c --ignore-missing SHA256SUMS`。
           EOF
       - name: Create the draft release
@@ -96,37 +100,27 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - name: Build
-        run: go tool mygo build -platform "${{ matrix.platform }}" -o dist .
-      - name: Upload
-        run: |
-          # What people download: the disk images, the Windows installers,
-          # the Linux packages and archives, and install.sh, which installs
-          # an archive next to it. Not the bare executables and bundles.
-          shopt -s nullglob
-          files=(dist/*/*.dmg dist/*/*-setup-*.exe dist/*/*.deb dist/*/*.rpm dist/*/*.tar.gz)
-          if [ ${#files[@]} -eq 0 ]; then
-            echo "::error::The build wrote nothing to upload"
-            exit 1
-          fi
-          # install.sh is the same for every Linux target: upload it once.
-          scripts=(dist/*/install.sh)
-          if [ ${#scripts[@]} -gt 0 ]; then
-            files+=("${scripts[0]}")
-          fi
-          ls -l "${files[@]}"
-          gh release upload "$TAG" --clobber "${files[@]}"
+      # Builds the installers, signs the update archives with the key whose
+      # public half is in mygo.json, makes deltas from the versions before,
+      # and uploads it all to the draft, the update manifests last.
+      - name: Build and upload
+        env:
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+        run: go tool mygo build -platform "${{ matrix.platform }}" -o dist -upload .
 
   publish:
     name: Publish
     needs: build
     runs-on: ubuntu-latest
     steps:
+      # Each build merges its lines into SHA256SUMS, but the three run at
+      # once and may each miss the others': write it again from all the
+      # files. Not of the manifests, as mygo build leaves them out too.
       - name: Add the checksums
         run: |
           mkdir assets
           gh release download "$TAG" --dir assets --skip-existing
-          rm -f assets/SHA256SUMS
+          rm -f assets/SHA256SUMS assets/update-*.json
           (cd assets && sha256sum * > ../SHA256SUMS)
           cat SHA256SUMS
           gh release upload "$TAG" --clobber SHA256SUMS

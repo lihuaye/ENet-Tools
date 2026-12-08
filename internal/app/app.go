@@ -95,6 +95,14 @@ type app struct {
 	// flagCodes draws a node's leading flag as its country's two letters:
 	// Windows' fonts have no flag glyphs.
 	flagCodes bool
+
+	// updates says that the app updates itself (useUpdater), and
+	// updaterRev changes as the update plugin's state does, for what shows
+	// it. updated says that a new version is installed, to run at the next
+	// start; only the main thread touches it.
+	updates    bool
+	updaterRev *ui.Signal[int]
+	updated    bool
 }
 
 func newApp() *app {
@@ -125,6 +133,7 @@ func newApp() *app {
 		qrFailed:     ui.NewSignal(""),
 		batchProxy:   ui.NewSignal(false),
 		flagCodes:    runtime.GOOS == "windows",
+		updaterRev:   ui.NewSignal(0),
 	}
 	for i := range a.open {
 		a.open[i] = ui.NewSignal(true)
@@ -144,6 +153,7 @@ func Run() error {
 	// another locale.
 	mygo.App.SetLanguages("zh-Hans")
 	a := newApp()
+	a.useUpdater()
 	mygo.App.OnSecondInstance(func([]string, string) { a.show() })
 	mygo.App.WhenReady(func() {
 		err := a.load()
@@ -192,15 +202,25 @@ func Run() error {
 	return mygo.App.Run()
 }
 
-// load opens the data directory and reads what is in it. Without
-// Autostart the ports wait for the user: they load stopped.
+// load opens the data directory and reads what is in it.
 func (a *app) load() error {
 	dir, err := mygo.App.Path(mygo.PathUserData)
 	if err != nil {
 		return fmt.Errorf("找不到数据目录：%w", err)
 	}
+	return a.loadFrom(dir)
+}
+
+// loadFrom reads the data in dir. Without Autostart the ports wait for the
+// user, they load stopped, unless the app quit for an update a moment ago.
+func (a *app) loadFrom(dir string) error {
+	var err error
 	if a.store, err = store.Open(dir); err != nil {
 		return err
+	}
+	quitAt, err := a.store.TakeRelaunch()
+	if err != nil {
+		logs.Warnf("读取更新前的状态失败：%v", err)
 	}
 	st, err := a.store.LoadSettings()
 	if err != nil {
@@ -214,10 +234,13 @@ func (a *app) load() error {
 	if err != nil {
 		return err
 	}
-	if !st.Autostart {
+	switch {
+	case !keepRunning(st, quitAt, now()):
 		for i := range ms {
 			ms[i].Enabled = false
 		}
+	case !st.Autostart:
+		logs.Infof("更新后重新启动，开启更新前开着的端口")
 	}
 	a.settings.Set(st)
 	a.subs.Set(ns.Subscriptions)

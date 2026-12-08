@@ -1,5 +1,7 @@
 // Package store keeps the app's data in JSON files in one directory:
-// settings.json, nodes.json (subscriptions and nodes) and mappings.json.
+// settings.json, nodes.json (subscriptions and nodes) and mappings.json,
+// and for the next start alone relaunch.json, when the app quit to start
+// again updated.
 //
 // A file is written whole to a temporary file, synced, and renamed over the
 // old one, which is kept as name.bak first: a crash leaves the old file or
@@ -14,6 +16,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"time"
 
 	"enet-tools/internal/model"
 )
@@ -26,6 +29,7 @@ const (
 	settingsFile = "settings.json"
 	nodesFile    = "nodes.json"
 	mappingsFile = "mappings.json"
+	relaunchFile = "relaunch.json"
 )
 
 // Store is the app's data directory.
@@ -73,6 +77,24 @@ func (s *Store) LoadMappings() ([]model.Mapping, error) {
 
 // SaveMappings writes the mappings.
 func (s *Store) SaveMappings(v []model.Mapping) error { return save(s, mappingsFile, v) }
+
+// SaveRelaunch records that the app quits at at to start again as a new
+// version.
+func (s *Store) SaveRelaunch(at time.Time) error { return save(s, relaunchFile, at) }
+
+// TakeRelaunch returns when the app last quit to start again updated, the
+// zero time if it did not, and forgets it, backup included: it is for the
+// start that follows alone.
+func (s *Store) TakeRelaunch() (time.Time, error) {
+	at, err := load(s, relaunchFile, time.Time{})
+	path := filepath.Join(s.Dir, relaunchFile)
+	for _, p := range []string{path, path + ".bak"} {
+		if rerr := os.Remove(p); rerr != nil && !errors.Is(rerr, fs.ErrNotExist) && err == nil {
+			err = rerr
+		}
+	}
+	return at, err
+}
 
 // load reads name, else its .bak, else gives def. It fails only when a file
 // is there and neither it nor its backup reads.

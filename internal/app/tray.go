@@ -149,13 +149,19 @@ func (a *app) trayMenu() []*mygo.MenuItem {
 		mygo.Separator(),
 	}
 	items = append(items, a.trayPorts(ms)...)
-	return append(items,
+	items = append(items,
 		mygo.Separator(),
 		&mygo.MenuItem{Label: "全部启动", Disabled: !stopped, Click: a.fromTray(func() { a.setEnabled(true) })},
 		&mygo.MenuItem{Label: "全部停止", Disabled: !started, Click: a.fromTray(func() { a.setEnabled(false) })},
 		mygo.Separator(),
 		&mygo.MenuItem{Label: "设置…", Click: a.inWindow(func() { a.page.Set("settings") })},
 		&mygo.MenuItem{Label: "日志", Click: a.inWindow(func() { a.page.Set("logs") })},
+	)
+	if a.updates {
+		// The update window opens on its own, the main window left as it is.
+		items = append(items, &mygo.MenuItem{Label: "检查更新…", Click: func(*mygo.MenuItem, *mygo.Window) { checkForUpdates() }})
+	}
+	return append(items,
 		mygo.Separator(),
 		&mygo.MenuItem{Label: "退出 ENet Tools", Role: mygo.RoleQuit},
 	)

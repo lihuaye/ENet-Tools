@@ -59,12 +59,27 @@ func group(title string, rows ...func()) {
 // (note, "" for none) and what is wrong with what was typed (fail, nil for
 // a setting that cannot be wrong), and its control at the row's end.
 func setting(title, note string, fail func() string, control func()) func() {
+	var showNote func()
+	if note != "" {
+		showNote = func() { ui.Text(note).Style(noteText) }
+	}
+	return settingRow(title, showNote, fail, control)
+}
+
+// liveSetting is a setting whose note follows what it reads.
+func liveSetting(title string, note func() string, control func()) func() {
+	return settingRow(title, func() { ui.Text(note).Style(noteText) }, nil, control)
+}
+
+// settingRow is a setting's row: showNote, nil for none, makes what is
+// under the title.
+func settingRow(title string, showNote func(), fail func() string, control func()) func() {
 	return func() {
 		ui.Row().Style(cardRow).Children(func() {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 				ui.Text(title).Style(s.TextColor(pal.text))
-				if note != "" {
-					ui.Text(note).Style(noteText)
+				if showNote != nil {
+					showNote()
 				}
 				if fail != nil {
 					ui.Show(func() bool { return fail() != "" }, func() { ui.Text(fail).Style(rowError) })
@@ -175,8 +190,16 @@ func (a *app) settingsPage() {
 	}
 	defaultURL := model.DefaultSettings().TestURL
 	version := mygo.App.Version()
-	if version == "" {
+	versionNote := ""
+	switch {
+	case version == "":
 		version = "开发版"
+	case !a.updates:
+		versionNote = "这个安装方式不能自动更新（由软件包管理器安装，或安装位置不可写），新版本请到 GitHub 的 Releases 页面下载。"
+	}
+	var updates func()
+	if a.updates {
+		updates = a.updateSettings()
 	}
 	// Rows for one system, or for an app that keeps files, are nil elsewhere.
 	var trayDownRow, trayUpRow, logFolder, dataFolder func()
@@ -195,7 +218,7 @@ func (a *app) settingsPage() {
 		ui.Column().Style(s.Padding(8, 32, 32, 20), s.Gap(20), s.MaxWidth(760)).Children(func() {
 			group("通用",
 				setting("登录时启动 "+mygo.App.Name(), "登录后自动启动，只待在"+trayPlace+"，不打开窗口。", nil, toggle(login, "登录时启动")),
-				setting("启动时自动开启端口", "关掉后，打开程序时所有端口都是停止的，需要手动开启。", nil, toggle(auto, "启动时自动开启端口")),
+				setting("启动时自动开启端口", "关掉后，打开程序时所有端口都是停止的，需要手动开启；为安装更新而重新启动时，原来开着的端口照样开启。", nil, toggle(auto, "启动时自动开启端口")),
 				setting("外观", "", nil, func() {
 					ui.Segmented(look, "跟随系统", "浅色", "深色").Label("外观")
 				}),
@@ -230,11 +253,51 @@ func (a *app) settingsPage() {
 			if dataFolder != nil {
 				group("数据", dataFolder)
 			}
+			if updates != nil {
+				updates()
+			}
 			group("关于",
-				setting("版本", "", nil, func() { ui.Text(version).Style(noteText, s.FontFeatures("tnum")).Selectable() }),
+				setting("版本", versionNote, nil, func() {
+					ui.Text(version).Style(noteText, s.FontFeatures("tnum")).Selectable()
+					if a.updates {
+						ui.Button("检查更新").OnClick(func() { checkForUpdates() })
+					}
+				}),
 			)
 		})
 	})
+}
+
+// updateSettings is the group of the update plugin's choices, kept in its
+// own file: whether the app checks for new versions, and whether it
+// installs them without asking. They follow the update window, which
+// offers the second too.
+func (a *app) updateSettings() func() {
+	checks, downloads := ui.NewSignal(updateChecks()), ui.NewSignal(updateDownloads())
+	ui.Watch(checks.Get, func(on, _ bool) {
+		if on != updateChecks() {
+			setUpdateChecks(on)
+		}
+	})
+	ui.Watch(downloads.Get, func(on, _ bool) {
+		if on != updateDownloads() {
+			setUpdateDownloads(on)
+		}
+	})
+	ui.Watch(a.updaterRev.Get, func(int, int) {
+		checks.Set(updateChecks())
+		downloads.Set(updateDownloads())
+	})
+	return func() {
+		group("更新",
+			liveSetting("自动检查更新", a.lastChecked, func() {
+				ui.Switch(checks, "").Label("自动检查更新")
+			}),
+			setting("自动下载并安装", "在后台下载新版本，下次打开程序时生效；不再每次询问。", nil, func() {
+				ui.Switch(downloads, "").Label("自动下载并安装").Disabled(func() bool { return !checks.Get() })
+			}),
+		)
+	}
 }
 
 func indexOfString(xs []string, x string) int {
