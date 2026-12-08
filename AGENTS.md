@@ -4,7 +4,7 @@ ENet Tools turns proxy nodes (anytls, vless, hysteria2 …) into local SOCKS5 / 
 
 ## Never
 
-- **No VPN function.** No TUN, no system proxy, no admin rights. Non-test code must not link a TUN implementation: `go list -deps ./... | grep -E 'sing_tun|sing-tun|listener/tun|/tun$'` lists only `wireguard-go/tun`: in Mihomo's fork it holds just the `Device` interface and its event constants, no code that creates a TUN; Mihomo's WireGuard outbound implements that interface with an in-memory network stack. A plain `grep tun` also matches `tunnel`, `kcptun` and `stun`, which are not TUN.
+- **No VPN function.** No TUN, no system proxy, no admin rights. Non-test code must not link a TUN implementation: `go list -deps ./... | grep -E 'sing_tun|sing-tun|listener/tun|/tun$'` lists only `wireguard-go/tun`: in Mihomo's fork it holds just the `Device` interface and its event constants, no code that creates a TUN; Mihomo's WireGuard outbound implements that interface with an in-memory network stack. Test checks both on every push and pull request, for amd64 and arm64: that list, and that the package imports only `errors` and `os`. A plain `grep tun` also matches `tunnel`, `kcptun` and `stun`, which are not TUN.
 - **A port never moves on its own.** A browser profile holds it: a refresh that loses a node, or a port taken at start, marks the mapping; only the user changes its port.
 - **No port beyond this computer without a user name and password.** The engine refuses it; keep it so.
 - **No data file written but through `internal/store`**, which writes atomically and keeps a `.bak`. The log is no data file: `internal/logs` appends to it, in the system's directory for logs, not the data directory.
@@ -14,7 +14,12 @@ ENet Tools turns proxy nodes (anytls, vless, hysteria2 …) into local SOCKS5 / 
 
 Follow the `mygo-maintenance` skill in `.agents/skills/` (`go tool mygo install-skills` installs it; run it again after upgrading MyGo). Check an API against the pinned MyGo source before using it: v1.0's signals differ from v0.11's immediate mode.
 
-Dependabot opens a pull request for each new MyGo version, checking every day (`.github/dependabot.yml`), and merges nothing. Before merging one, on its branch: run `go tool mygo install-skills` and commit what it changes, and compare the frames `ENET_FRAMES` saves with those of `main`, since a beta may move the layout and no test sees it.
+## Upgrades
+
+Dependabot opens a pull request for each new version of MyGo and of Mihomo, checking every day (`.github/dependabot.yml`), and merges nothing. The rest is upgraded by hand, and `metacubex/sing` only as Mihomo asks. Before merging one, on its branch:
+
+- **MyGo:** run `go tool mygo install-skills` and commit what it changes, and compare the frames `ENET_FRAMES` saves with those of `main`, since a beta may move the layout and no test sees it.
+- **Mihomo:** read its release notes for a part we never use, which a build tag may drop (see Build): no test sees the size of the binary. Test checks that it still links no TUN.
 
 ## Reference app
 

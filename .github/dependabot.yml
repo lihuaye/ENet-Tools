@@ -1,9 +1,11 @@
-# Opens a pull request when MyGo publishes a version; Test then builds and
-# tests it on Linux, macOS and Windows. Nothing merges on its own: a beta may
-# change what the tests do not see, as the layout.
+# Opens a pull request when MyGo or Mihomo publishes a version; Test then
+# builds and tests it on Linux, macOS and Windows. Nothing merges on its own:
+# a version may change what the tests do not see, as the layout or the size of
+# the binary.
 #
-# While go.mod pins a prerelease Dependabot follows prereleases, and from
-# 1.0.0 on only releases.
+# While go.mod pins a prerelease of a module Dependabot follows its
+# prereleases, and from a release on only releases: MyGo's betas until 1.0.0,
+# and Mihomo's releases.
 version: 2
 updates:
   - package-ecosystem: gomod
@@ -13,6 +15,9 @@ updates:
       interval: cron
       cronjob: "0 9 * * *"
       timezone: Asia/Shanghai
-    # MyGo alone: Mihomo and the rest are upgraded by hand.
+    # These two alone, each in a pull request of its own. The rest is upgraded
+    # by hand, and metacubex/sing only as Mihomo asks, which go.mod then
+    # follows: Mihomo is tested with the version it names.
     allow:
       - dependency-name: github.com/egoist/mygo
+      - dependency-name: github.com/metacubex/mihomo

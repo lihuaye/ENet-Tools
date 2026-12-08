@@ -38,5 +38,30 @@ jobs:
         run: go build ./...
       - name: Vet
         run: go vet ./... && go tool mygo vet .
+      - name: No TUN
+        # The app is no VPN (AGENTS.md, "Never"): it links nothing that creates
+        # a TUN, for either architecture a release is built for. Of the
+        # packages named for one, only wireguard-go/tun may be there, and only
+        # while it is what Mihomo's fork made it, an interface and its
+        # constants: it imports nothing a TUN could be made with.
+        shell: bash
+        run: |
+          allowed=github.com/metacubex/wireguard-go/tun
+          for arch in amd64 arm64; do
+            deps=$(GOARCH=$arch go list -deps ./... | tr -d '\r')
+            tun=$(grep -E 'sing_tun|sing-tun|listener/tun|/tun$' <<<"$deps" || true)
+            other=$(grep -vxF "$allowed" <<<"$tun" || true)
+            if [ -n "$other" ]; then
+              echo "::error::$arch links a TUN implementation:" $other
+              exit 1
+            fi
+            [ -n "$tun" ] || continue
+            imports=$(GOARCH=$arch go list -f '{{join .Imports "\n"}}' "$allowed" | tr -d '\r')
+            more=$(grep -vxE 'errors|os' <<<"$imports" || true)
+            if [ -n "$more" ]; then
+              echo "::error::$arch: $allowed now imports" $more "- see whether it creates a TUN"
+              exit 1
+            fi
+          done
       - name: Test
         run: go test ./...
