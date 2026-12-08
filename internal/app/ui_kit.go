@@ -32,9 +32,11 @@ type palette struct {
 	well     s.Color // a port pill's recess, a protocol's badge
 	chip     s.Color // the type tag in a port pill
 	toggled  s.Color // a mode turned on in the top bar
-	accent   s.Color
-	// onAccent is text on the accent: white on the light side's petrol,
-	// dark ink on the dark side's lifted teal (white there reads at 2.5:1).
+	// accent is the icon's cobalt on the light side and, on the dark one,
+	// the same blue lifted until it reads as text.
+	accent s.Color
+	// onAccent is text on the accent: white on the light side's cobalt,
+	// dark ink on the dark side's lifted blue (white there reads at 2.5:1).
 	onAccent s.Color
 	ok       s.Color
 	warn     s.Color
@@ -58,8 +60,8 @@ var lightPalette = palette{
 	rowHover: s.RGBA(0, 0, 0, 0.03),
 	well:     s.RGBA(0, 0, 0, 0.04),
 	chip:     s.Hex("#ffffff"),
-	toggled:  s.Hex("#e2f2f3"),
-	accent:   s.Hex("#0e7c86"),
+	toggled:  s.Hex("#e6edfd"),
+	accent:   s.Hex("#2457e6"),
 	onAccent: s.Hex("#ffffff"),
 	ok:       s.Hex("#1f8f50"),
 	warn:     s.Hex("#975d09"),
@@ -82,9 +84,9 @@ var darkPalette = palette{
 	rowHover: s.RGBA(255, 255, 255, 0.04),
 	well:     s.RGBA(255, 255, 255, 0.06),
 	chip:     s.Hex("#2a3138"),
-	toggled:  s.Hex("#12383c"),
-	accent:   s.Hex("#2bb3bd"),
-	onAccent: s.Hex("#0b2a2d"),
+	toggled:  s.Hex("#1a2d5c"),
+	accent:   s.Hex("#7ba4ff"),
+	onAccent: s.Hex("#0a1736"),
 	ok:       s.Hex("#3fc77f"),
 	warn:     s.Hex("#e0a03c"),
 	err:      s.Hex("#f0675f"),
