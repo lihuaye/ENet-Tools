@@ -39,18 +39,29 @@ func answeringHost(t *testing.T, ask, answer []byte) (addr string) {
 	return ln.Addr().String()
 }
 
-// settle waits, not long, for the port's count of connections to be want:
-// a connection is counted out a moment after its client has seen it end.
-func settle(t *testing.T, r engine.Running, want int) {
+// settle waits, not long, for the port to have counted want, and fails
+// unless it has counted just that. A byte is counted a moment after it is
+// passed on, and a connection counted out a moment after its client has
+// seen it end: a client that has read an answer may look before the
+// answer's last bytes are counted, as it did on a Windows runner, where
+// this test read 99559 of 100000.
+func settle(t *testing.T, r engine.Running, want engine.Stats) {
 	t.Helper()
 	tick := time.NewTicker(time.Millisecond)
 	defer tick.Stop()
 	late := time.After(5 * time.Second)
-	for r.Stats().Conns != want {
+	for {
+		got := r.Stats()
+		if got.Conns == want.Conns && got.Up >= want.Up && got.Down >= want.Down {
+			if got != want {
+				t.Errorf("the port counts %+v; want %+v", got, want)
+			}
+			return
+		}
 		select {
 		case <-tick.C:
 		case <-late:
-			t.Fatalf("%d connections counted; want %d", r.Stats().Conns, want)
+			t.Fatalf("the port counts %+v; want %+v", got, want)
 		}
 	}
 }
@@ -79,15 +90,10 @@ func TestStats(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := engine.Stats{Conns: 1, Up: int64(len(ask)), Down: int64(len(answer))}
-			if got := r.Stats(); got != want {
-				t.Errorf("with the answer read: %+v; want %+v", got, want)
-			}
+			settle(t, r, want)
 			c.Close()
-			settle(t, r, 0)
 			want.Conns = 0
-			if got := r.Stats(); got != want {
-				t.Errorf("with the connection over: %+v; want %+v", got, want)
-			}
+			settle(t, r, want)
 		})
 	}
 }
