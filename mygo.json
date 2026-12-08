@@ -2,7 +2,7 @@
   "name": "ENet Tools",
   "slug": "enet-tools",
   "identifier": "dev.enettools.app",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "license": "GPL-3.0-only",
   "out": "build",
   "updates": {
