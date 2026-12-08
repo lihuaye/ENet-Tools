@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"fmt"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 
@@ -34,9 +35,10 @@ var trayPlace = func() string {
 
 // keepInTray keeps the app in the menu bar (the notification area on
 // Windows) with its window closed: the ports a browser profile uses go on
-// working. Closing the window hides it; the tray's menu, the Dock's icon
-// or starting the app again brings it back, and the menu quits. It reports
-// whether there is a tray: a system may have none to give.
+// working. Closing the window hides it, and takes the app out of the Dock
+// (dockFollowsWindows); the tray's menu or starting the app again brings
+// it back, and the menu quits. It reports whether there is a tray: a
+// system may have none to give.
 func (a *app) keepInTray() bool {
 	quitting := false // OnBeforeQuit and OnClose run on the main thread
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { quitting = true })
@@ -77,12 +79,64 @@ func (a *app) keepInTray() bool {
 		return false
 	}
 	a.tray = t
+	// Only with a tray: it is the way back to a window that left the Dock.
+	if runtime.GOOS == "darwin" {
+		dockFollowsWindows()
+	}
 	return true
+}
+
+// dockFollowsWindows keeps the app in the Dock while one of its windows
+// shows, and takes it out with the last of them, as apps of the menu bar
+// do: out of the Dock, the app is out of the app switcher too, and its
+// icon in the menu bar is what is left of it. The update window counts as
+// the main one does, and so does a minimized window, which the Dock holds.
+// On macOS only: elsewhere a hidden window is already off the taskbar.
+func dockFollowsWindows() {
+	follow := func(w *mygo.Window) {
+		w.OnShow(syncDock)
+		w.OnHide(syncDock)
+		w.OnClosed(syncDock)
+	}
+	for _, w := range mygo.Windows() {
+		follow(w)
+	}
+	mygo.App.OnWindowCreated(func(w *mygo.Window) {
+		follow(w)
+		// A window is made to be shown, as the update window is: the app
+		// is in the Dock before it shows, and out of it again should the
+		// window close unseen.
+		intoDock()
+	})
+	syncDock()
+}
+
+// intoDock puts the app in the Dock ahead of a window that is about to
+// show. Not as the window shows: showing makes the app the active one, and
+// an app that turns regular while it is active is not given the menu bar,
+// which goes on showing the menus of the app before it. An app in the Dock
+// is left alone: MyGo brings an app to the front as it puts it there. Main
+// thread only.
+func intoDock() {
+	if mygo.App.ActivationPolicy() != mygo.ActivationPolicyRegular {
+		mygo.App.Dock.Show()
+	}
+}
+
+// syncDock puts the app in the Dock if a window shows and takes it out if
+// none does. Main thread only.
+func syncDock() {
+	if slices.ContainsFunc(mygo.Windows(), (*mygo.Window).IsVisible) {
+		intoDock()
+	} else if mygo.App.ActivationPolicy() == mygo.ActivationPolicyRegular {
+		mygo.App.Dock.Hide()
+	}
 }
 
 // show brings the window back and to the front.
 func (a *app) show() {
 	if a.win != nil {
+		intoDock()
 		a.win.Show()
 		a.win.Focus()
 	}
