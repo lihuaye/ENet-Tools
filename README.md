@@ -13,6 +13,18 @@ AdsPower 等指纹浏览器的代理设置只支持 SOCKS5、HTTP 这类常见�
 - **域名由节点远端解析**：本地不做 DNS 查询。
 - **可以设置前置节点**：先连机场节点，再经它连住宅 IP 等上游代理，浏览器拿到的是最后一跳的出口。
 
+## 下载
+
+到 [Releases](https://github.com/lihuaye/ENet-Tools/releases/latest) 下载对应系统的安装包：
+
+| 系统 | 文件 |
+|---|---|
+| Windows | `enet-tools-setup-<版本>-amd64.exe`；ARM 电脑选 `arm64` |
+| macOS | Apple 芯片（M1 及以后）选 `arm64.dmg`，Intel 芯片选 `amd64.dmg` |
+| Linux | Debian / Ubuntu 选 `.deb`，Fedora 等选 `.rpm`；或把 `.tar.gz` 和 `install.sh` 放在同一目录，运行 `sh install.sh` 装到当前用户 |
+
+安装包没有付费的开发者签名，第一次打开时系统会拦一下：Windows 的 SmartScreen 提示时点「更多信息」→「仍要运行」；macOS 提示无法验证开发者时，到「系统设置 → 隐私与安全性」点「仍要打开」。
+
 ## 使用了 Mihomo
 
 各种代理协议（vless、anytls、trojan、ss、hysteria2、vmess、tuic 等）的连接、加密和传输，以及分享链接的解析，都由 [Mihomo](https://github.com/MetaCubeX/mihomo)（Clash Meta 内核）完成。本工具只用了它的出站部分和本地 SOCKS5 / HTTP 监听，没有用它的规则分流、DNS 和 TUN。感谢 Mihomo 的开发者。
@@ -24,7 +36,8 @@ AdsPower 等指纹浏览器的代理设置只支持 SOCKS5、HTTP 这类常见�
 | 1 | 项目骨架（结构参考 [egoist/mygo-music](https://github.com/egoist/mygo-music)）和核心层：解析、端口分配、存储、Mihomo 映射引擎 | ✅ |
 | 2 | 界面（MyGo 原生 UI）：节点列表、订阅导入与更新、粘贴链接、手动填写（15 种协议、前置节点）、转为代理（含批量）、端口映射页、设置 | ✅ |
 | 3 | 测速、出口 IP（Cloudflare trace）、二维码识别、托盘（关闭窗口后端口继续工作） | ✅ |
-| 4 | 打包、自动更新 | 未开始 |
+| 4 | 打包：Windows、macOS、Linux 安装包，推送版本标签后由 GitHub Actions 构建并发布 | ✅ |
+| 5 | 自动更新 | 未开始 |
 
 ## 开发
 

@@ -1,0 +1,139 @@
+# Pushing a tag such as v0.1.0 builds the app for macOS, Windows and Linux
+# and publishes it as the GitHub release of that tag. The tag must be the
+# version in mygo.json, and CHANGELOG.md must have a section for it, which
+# becomes the release notes. The release stays a draft until every platform
+# has uploaded its files, so a failed build never publishes a release that
+# lacks a platform: fix it, then re-run the failed jobs.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write # the release and the files uploaded to it
+
+concurrency:
+  group: release-${{ github.ref }}
+
+env:
+  GH_REPO: ${{ github.repository }}
+  GH_TOKEN: ${{ github.token }}
+  TAG: ${{ github.ref_name }}
+
+jobs:
+  draft:
+    name: Draft
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the tag against mygo.json
+        run: |
+          version="$(jq -r .version mygo.json)"
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::The tag $TAG is not the version in mygo.json, v$version"
+            exit 1
+          fi
+      - name: Write the notes
+        run: |
+          # The lines under "## <version> …" up to the next "## ".
+          awk -v v="${TAG#v}" '
+            /^## / { if (inside) exit; inside = ($2 == v); next }
+            inside
+          ' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::CHANGELOG.md has no section for ${TAG#v}"
+            exit 1
+          fi
+          cat >> notes.md <<'EOF'
+
+          ## 下载
+
+          | 系统 | 文件 |
+          |---|---|
+          | Windows | `enet-tools-setup-<版本>-amd64.exe`；ARM 电脑选 `arm64` |
+          | macOS | Apple 芯片（M1 及以后）选 `arm64.dmg`，Intel 芯片选 `amd64.dmg` |
+          | Linux | Debian / Ubuntu 选 `.deb`，Fedora 等选 `.rpm`；或把 `.tar.gz` 和 `install.sh` 放在同一目录，运行 `sh install.sh` 装到当前用户 |
+
+          安装包没有付费的开发者签名，第一次打开时系统会拦一下：
+
+          - Windows：SmartScreen 提示时点「更多信息」→「仍要运行」。
+          - macOS：提示无法验证开发者时，到「系统设置 → 隐私与安全性」点「仍要打开」；或在终端运行 `xattr -dr com.apple.quarantine "/Applications/ENet Tools.app"`。
+
+          `SHA256SUMS` 是各文件的校验和：`sha256sum -c --ignore-missing SHA256SUMS`。
+          EOF
+      - name: Create the draft release
+        run: |
+          # A re-run keeps the release it made before.
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" --draft --verify-tag \
+              --title "ENet Tools $TAG" --notes-file notes.md
+          fi
+
+  build:
+    name: ${{ matrix.name }}
+    needs: draft
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Disk images and code signing need macOS; the Windows installer
+          # needs NSIS, which mygo build downloads on Windows.
+          - { name: macOS, os: macos-latest, platform: "darwin/arm64,darwin/amd64" }
+          - { name: Windows, os: windows-latest, platform: "windows/amd64,windows/arm64" }
+          - { name: Linux, os: ubuntu-latest, platform: "linux/amd64,linux/arm64" }
+    defaults:
+      run:
+        shell: bash
+    env:
+      CGO_ENABLED: "0"
+      # Leaves out the parts of Mihomo the app never uses, about 11 MB.
+      # mygo build has no flag for tags: it takes those of GOFLAGS.
+      GOFLAGS: -tags=no_easytier,no_zerotier
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Build
+        run: go tool mygo build -platform "${{ matrix.platform }}" -o dist .
+      - name: Upload
+        run: |
+          # What people download: the disk images, the Windows installers,
+          # the Linux packages and archives, and install.sh, which installs
+          # an archive next to it. Not the bare executables and bundles.
+          shopt -s nullglob
+          files=(dist/*/*.dmg dist/*/*-setup-*.exe dist/*/*.deb dist/*/*.rpm dist/*/*.tar.gz)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "::error::The build wrote nothing to upload"
+            exit 1
+          fi
+          # install.sh is the same for every Linux target: upload it once.
+          scripts=(dist/*/install.sh)
+          if [ ${#scripts[@]} -gt 0 ]; then
+            files+=("${scripts[0]}")
+          fi
+          ls -l "${files[@]}"
+          gh release upload "$TAG" --clobber "${files[@]}"
+
+  publish:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Add the checksums
+        run: |
+          mkdir assets
+          gh release download "$TAG" --dir assets --skip-existing
+          rm -f assets/SHA256SUMS
+          (cd assets && sha256sum * > ../SHA256SUMS)
+          cat SHA256SUMS
+          gh release upload "$TAG" --clobber SHA256SUMS
+      - name: Publish the release
+        run: |
+          # A version such as 0.2.0-beta.1 is a prerelease.
+          case "$TAG" in
+            *-*) gh release edit "$TAG" --draft=false --prerelease ;;
+            *) gh release edit "$TAG" --draft=false --latest ;;
+          esac

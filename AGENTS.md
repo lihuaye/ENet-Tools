@@ -65,4 +65,16 @@ go vet ./... && go tool mygo vet . && CGO_ENABLED=0 go test ./...
 
 ## Build
 
-`go tool mygo dev` runs the app. Build it with the tags `no_easytier,no_zerotier`, which drop Mihomo parts we never use (about 11 MB). `mygo build` has no flag for tags: pass them through `GOFLAGS` when packaging, not verified yet.
+`go tool mygo dev` runs the app. Build it with the tags `no_easytier,no_zerotier`, which drop Mihomo parts we never use (about 11 MB). `mygo build` has no flag for tags but takes those of `GOFLAGS` (`go version -m` on the binary shows them):
+
+```bash
+GOFLAGS=-tags=no_easytier,no_zerotier go tool mygo build -platform darwin/arm64,windows/amd64,linux/amd64
+```
+
+On macOS, `makensis` (the Windows installer) aborts with `std::bad_alloc` when `LANG` is unset: set `LANG=en_US.UTF-8`.
+
+## Release
+
+Set the version in `mygo.json`, give it a dated section in `CHANGELOG.md`, commit, and push the tag `v<version>`. `.github/workflows/release.yml` checks the tag against `mygo.json`, builds macOS, Windows and Linux for amd64 and arm64, uploads the installers to a draft release whose notes are that section, adds `SHA256SUMS`, and publishes it once every platform is there; a version with a `-` is a prerelease. Re-run the failed jobs if one breaks.
+
+Where we differ from mygo-music, for now: the app does not update itself, so there is no `updates` in `mygo.json` and no `mygo build -upload` (it needs both); the workflow uploads with `gh`. Nothing is signed with a paid certificate: the macOS app is signed ad hoc, so Gatekeeper and SmartScreen warn on first open, as the release notes say.

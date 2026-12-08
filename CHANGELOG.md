@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.1.0 (未发布)
+## 0.1.0 (2026-12-09)
+
+第一个版本，提供 Windows、macOS、Linux 安装包。
 
 - 解析分享链接（vless、anytls、trojan、ss、hysteria2、vmess 等）、base64 订阅和 Clash YAML；只是名字不同的重复节点只保留一个。
 - 订阅更新时按节点指纹匹配，节点改名后仍对应原来的端口。
