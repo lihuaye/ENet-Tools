@@ -21,19 +21,20 @@ var nodeColumns = []ui.TableColumn{
 	{Title: "协议", ID: "proto", Width: 92},
 	{Title: "服务器", ID: "server", MinWidth: 160},
 	{Title: "延迟", ID: "latency", Width: 72},
+	{Title: "UDP", ID: "udp", Width: 64},
 	{Title: "本地代理", ID: "proxy", Width: 196},
 	{Title: "", ID: "actions", Width: 72, Align: s.End},
 }
 
 // columnsFor is the columns that fit beside the sidebar, dropped in an order
 // of our choosing rather than the table's: the server first (rarely what
-// one looks for), then the protocol. The name, the port and the actions
-// always stay.
+// one looks for), then the protocol and the UDP check. The name, the delay,
+// the port and the actions always stay.
 func columnsFor(room float32) (set string, cols []ui.TableColumn) {
 	drop := map[string]bool{}
 	switch {
 	case room < 560:
-		set, drop["server"], drop["proto"] = "compact", true, true
+		set, drop["server"], drop["proto"], drop["udp"] = "compact", true, true, true
 	case room < 720:
 		set, drop["server"] = "no-server", true
 	default:
@@ -177,6 +178,10 @@ func (a *app) nodeCell(n model.Node, col string) {
 	case "latency":
 		ui.Text(func() string { t, _ := a.latency(n.ID); return t }).
 			Style(latencyText, s.Dynamic(func() s.Attr { _, c := a.latency(n.ID); return s.TextColor(c) }))
+	case "udp":
+		ui.Text(func() string { t, _, _ := a.udpNote(n.ID); return t }).
+			Style(latencyText, s.Dynamic(func() s.Attr { _, c, _ := a.udpNote(n.ID); return s.TextColor(c) })).
+			Tooltip(func() string { _, _, more := a.udpNote(n.ID); return more })
 	case "actions":
 		// The speed test shows under the pointer on the row (or with the
 		// focus): hundreds of rows of it would be noise.

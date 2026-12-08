@@ -43,6 +43,7 @@ type server struct {
 	website string
 	mu      sync.Mutex
 	asked   []C.Metadata
+	packets []C.Metadata // where each UDP packet asked to go
 }
 
 func (s *server) HandleTCPConn(conn net.Conn, m *C.Metadata) {
@@ -60,8 +61,44 @@ func (s *server) HandleTCPConn(conn net.Conn, m *C.Metadata) {
 	}
 	N.Relay(conn, rc)
 }
-func (s *server) HandleUDPPacket(p C.UDPPacket, _ *C.Metadata) { p.Drop() }
-func (s *server) NatTable() C.NatTable                         { return nil }
+
+// HandleUDPPacket sends a packet on to where it asks to go and returns the
+// one answer that comes for it, under the address it came from.
+func (s *server) HandleUDPPacket(p C.UDPPacket, m *C.Metadata) {
+	data := append([]byte(nil), p.Data()...)
+	p.Drop()
+	s.mu.Lock()
+	s.packets = append(s.packets, *m)
+	s.mu.Unlock()
+	dst := m.UDPAddr()
+	if dst == nil {
+		return
+	}
+	go func() {
+		pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+		if err != nil {
+			return
+		}
+		defer pc.Close()
+		if _, err := pc.WriteTo(data, dst); err != nil {
+			return
+		}
+		_ = pc.SetReadDeadline(time.Now().Add(5 * time.Second))
+		buf := make([]byte, 2048)
+		n, from, err := pc.ReadFrom(buf)
+		if err != nil {
+			return
+		}
+		_, _ = p.WriteBack(buf[:n], from)
+	}()
+}
+func (s *server) NatTable() C.NatTable { return nil }
+
+func (s *server) sent() []C.Metadata {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]C.Metadata(nil), s.packets...)
+}
 
 func (s *server) hosts() []C.Metadata {
 	s.mu.Lock()
@@ -84,6 +121,36 @@ func selfSigned(t *testing.T) (cert, key string) {
 	kd, _ := x509.MarshalECPrivateKey(k)
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})),
 		string(pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: kd}))
+}
+
+// udpNodes are the nodes the UDP tests go through: those that carry UDP
+// inside their TCP connection. Shadowsocks and Hysteria2 reach their server
+// over UDP itself, from a socket mihomo binds to every address ([::]:0),
+// and macOS may give such a socket a port that a socket on 127.0.0.1 holds
+// already: 76 of 1200 did, beside 1200 of those. What a server on the
+// loopback answers then goes to the other socket, and a test that waited
+// for it fails, about once in a thousand sessions. A real node answers to
+// this computer's address on its network, where nothing else listens.
+var udpNodes = []string{"vless", "anytls", "trojan"}
+
+// freePort is a port free for TCP and UDP both, on the loopback.
+func freePort(t *testing.T) int {
+	t.Helper()
+	for range 20 {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		port := ln.Addr().(*net.TCPAddr).Port
+		pc, err := net.ListenPacket("udp", ln.Addr().String())
+		ln.Close()
+		if err == nil {
+			pc.Close()
+			return port
+		}
+	}
+	t.Fatal("no port free for TCP and UDP both")
+	return 0
 }
 
 type farEnd struct {
@@ -154,6 +221,7 @@ func startNodes(t *testing.T, website string) map[string]farEnd {
 			t.Fatal(err)
 		}
 		cfg := s.config(int(ap.Port()))
+		cfg["udp"] = true // as a subscription's nodes and imported links have it
 		out[s.name] = farEnd{node: model.Node{ID: s.name, Name: s.name, Proto: s.name, Config: cfg}, srv: srv}
 	}
 	return out
@@ -222,7 +290,22 @@ func start(t *testing.T, e engine.Engine, m model.Mapping, n model.Node) engine.
 	if m.Listen == "" {
 		m.Listen = "127.0.0.1"
 	}
-	r, err := e.Start(m, n)
+	// A port that relays UDP needs its number free for UDP too, which the
+	// number the system gives its TCP side may not be: one is found for
+	// both, and another if something took it meanwhile.
+	pick := m.UDP && m.Port == 0
+	var (
+		r   engine.Running
+		err error
+	)
+	for range 5 {
+		if pick {
+			m.Port = freePort(t)
+		}
+		if r, err = e.Start(m, n); !pick || !errors.Is(err, engine.ErrPortInUse) {
+			break
+		}
+	}
 	if err != nil {
 		t.Fatalf("Start %s %s: %v", m.Type, n.Name, err)
 	}

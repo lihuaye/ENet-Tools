@@ -2,6 +2,7 @@ package app
 
 import (
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -35,6 +36,7 @@ type draft struct {
 	user *ui.Signal[string]
 	pass *ui.Signal[string]
 	node *ui.Signal[string] // the node's ID
+	udp  *ui.Signal[bool]   // 转发 UDP, which an HTTP port has none of
 }
 
 func newDraft(m model.Mapping) *draft {
@@ -55,6 +57,7 @@ func newDraft(m model.Mapping) *draft {
 		user: ui.NewSignal(user),
 		pass: ui.NewSignal(pass),
 		node: ui.NewSignal(m.NodeID),
+		udp:  ui.NewSignal(m.UDP),
 	}
 }
 
@@ -78,6 +81,8 @@ func (d *draft) mapping() model.Mapping {
 	if u, p := strings.TrimSpace(d.user.Get()), d.pass.Get(); u != "" || p != "" {
 		m.Auth = &model.Auth{User: u, Pass: p}
 	}
+	// The switch keeps what it was set to under a type that hides it.
+	m.UDP = d.udp.Get() && m.Type != model.HTTP
 	return m
 }
 
@@ -127,6 +132,7 @@ func (a *app) draftFields(d *draft, own int) {
 	ui.Field("类型", func() {
 		ui.Segmented(d.typ, "Mixed", "SOCKS5", "HTTP").Label("代理类型").Style(s.AlignSelf(s.Start))
 	}).Description("Mixed 同时支持 SOCKS5 和 HTTP，一般选它。")
+	a.udpField(d.typ, d.udp, d.node.Get)
 	ui.Field("端口", func() {
 		ui.TextInput(d.port).Style(s.Width(120)).Label("端口")
 	}).Error(func() string { return a.portError(d, own) })
@@ -143,6 +149,56 @@ func (a *app) draftFields(d *draft, own int) {
 		ui.Field("密码", func() { ui.TextInput(d.pass).Style(s.Width(200)).Label("密码") }).
 			Error(func() string { return authError(d) })
 	})
+}
+
+// udpField is the switch for 转发 UDP, for the types that have UDP. It
+// says what the switch does and, for a port of one node, what is known of
+// that node's UDP; turned on for a node not tried yet, it has it tried.
+// Nothing is refused for a node whose UDP does not work: the port then
+// tells its clients so, and the user may know the node better.
+func (a *app) udpField(typ *ui.Signal[int], on *ui.Signal[bool], node func() string) {
+	if node != nil {
+		ui.Watch(func() string {
+			if !on.Get() || proxyTypes[typ.Get()] == model.HTTP {
+				return ""
+			}
+			return node()
+		}, func(id, _ string) {
+			if _, tried := a.udps.Peek()[id]; id != "" && !tried {
+				a.checkUDP(id)
+			}
+		})
+	}
+	ui.Show(func() bool { return proxyTypes[typ.Get()] != model.HTTP }, func() {
+		ui.Field("UDP", func() { ui.Switch(on, "").Label("转发 UDP") }).Description(func() string {
+			note := "关闭时端口会拒绝 UDP 请求，浏览器的 WebRTC 等 UDP 流量不经过这个端口。"
+			if on.Get() {
+				note = "浏览器的 UDP（如 WebRTC）也经节点转发。"
+			}
+			if node == nil {
+				return note
+			}
+			return note + a.udpAdvice(node())
+		})
+	})
+}
+
+// udpAdvice is what the last check of a node's UDP says to one deciding
+// whether its port should relay UDP, "" when nothing is known.
+func (a *app) udpAdvice(id string) string {
+	if a.udpChecking.Has(id) {
+		return "正在检测这个节点的 UDP…"
+	}
+	u, ok := a.udps.Get()[id]
+	switch {
+	case !ok:
+		return ""
+	case errors.Is(u.err, engine.ErrNoUDP):
+		return "这个节点不支持 UDP：即使开启，端口也会拒绝 UDP 请求。"
+	case u.err != nil:
+		return "刚才检测这个节点的 UDP 不通，开启后 UDP 可能用不了。"
+	}
+	return "这个节点的 UDP 可用，出口 " + u.ip + "。"
 }
 
 // preview is the address the port will have, as it is copied.
@@ -164,7 +220,7 @@ func (a *app) proxyDialog() {
 		n, _ := findNode(a.nodes.Peek(), id)
 		st := a.settings.Peek()
 		port, _ := a.checker().Next(st.PortFrom, a.taken(0))
-		d := newDraft(model.Mapping{Port: port, Type: st.DefaultType, NodeID: id, Listen: st.DefaultListen})
+		d := newDraft(model.Mapping{Port: port, Type: st.DefaultType, NodeID: id, Listen: st.DefaultListen, UDP: st.DefaultUDP})
 		ui.Text("转为代理").Style(dialogTitle)
 		ui.Text(n.Name).Style(noteText, s.SingleLine(true), s.Ellipsis("…")).TooltipTruncated()
 		ui.Form(func() { a.draftFields(d, 0) })
@@ -273,6 +329,7 @@ func (a *app) batchDialog() {
 		st := a.settings.Peek()
 		first, _ := a.checker().Next(st.PortFrom, a.taken(0))
 		typ := ui.NewSignal(max(0, indexType(st.DefaultType)))
+		udp := ui.NewSignal(st.DefaultUDP)
 		from := ui.NewSignal(strconv.Itoa(first))
 		var ids []string
 		for _, n := range a.nodes.Peek() {
@@ -285,11 +342,12 @@ func (a *app) batchDialog() {
 			if err != nil {
 				return plan{err: fmt.Errorf("请输入端口号")}
 			}
-			return a.planBatch(ids, proxyTypes[typ.Get()], f)
+			return a.planBatch(ids, proxyTypes[typ.Get()], udp.Get(), f)
 		}, nil)
 		ui.Text(fmt.Sprintf("为 %d 个节点转为代理", len(ids))).Style(dialogTitle)
 		ui.Form(func() {
 			ui.Field("类型", func() { ui.Segmented(typ, "Mixed", "SOCKS5", "HTTP").Label("代理类型").Style(s.AlignSelf(s.Start)) })
+			a.udpField(typ, udp, nil)
 			ui.Field("起始端口", func() { ui.TextInput(from).Style(s.Width(120)).Label("起始端口") }).
 				Error(func() string {
 					if err := planned.Get().err; err != nil {

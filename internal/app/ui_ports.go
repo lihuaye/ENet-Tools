@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 
@@ -18,7 +19,7 @@ var portColumns = []ui.TableColumn{
 	{Title: "出口", ID: "exit", Width: 150},
 	{Title: "活动", ID: "activity", Width: 156},
 	{Title: "状态", ID: "state", Width: 150},
-	{Title: "监听", ID: "listen", Width: 110},
+	{Title: "监听", ID: "listen", Width: 150},
 	{Title: "", ID: "actions", Width: 48, Align: s.End},
 }
 
@@ -138,6 +139,9 @@ func (a *app) portsTable(cols []ui.TableColumn) {
 			if m.Auth != nil && m.Auth.User != "" {
 				where += " · 认证"
 			}
+			if m.UDP {
+				where += " · UDP"
+			}
 			ui.Text(where).Style(noteText, s.NoWrap(true))
 		case "actions":
 			ui.ButtonBase().Style(rowButton).Label("更多").Tooltip("更多").
@@ -220,6 +224,8 @@ func (a *app) activityCell(m model.Mapping) {
 
 // exitCell says where a port's traffic comes out: the exit's country and
 // IP, as Cloudflare sees them, asked as the port is made or from its menu.
+// On a port that relays UDP it warns of a node whose UDP comes out of
+// another address: a page would see one address, and WebRTC another.
 func (a *app) exitCell(m model.Mapping) {
 	text := func() (string, s.Color, string) {
 		if a.exitChecking.Has(m.Port) {
@@ -232,6 +238,9 @@ func (a *app) exitCell(m model.Mapping) {
 		case e.err != nil:
 			return "查询失败", pal.err, e.err.Error()
 		}
+		if u, ok := a.udps.Get()[m.NodeID]; ok && m.UDP && u.err == nil && otherAddress(e.IP, u.ip) {
+			return e.where(), pal.warn, fmt.Sprintf("%s；这个节点的 UDP 从另一个地址 %s 出去，WebRTC 会显示它", e.where(), u.ip)
+		}
 		return e.where(), pal.text, ""
 	}
 	ui.Text(func() string { t, _, _ := text(); return t }).
@@ -243,4 +252,13 @@ func (a *app) exitCell(m model.Mapping) {
 			}
 			return tip
 		})
+}
+
+// otherAddress reports whether x and y are two addresses of one family:
+// an exit over IPv6 beside a UDP exit over IPv4 says nothing, as a node
+// with both has one of each.
+func otherAddress(x, y string) bool {
+	a, err1 := netip.ParseAddr(x)
+	b, err2 := netip.ParseAddr(y)
+	return err1 == nil && err2 == nil && a.Unmap().Is4() == b.Unmap().Is4() && a.Unmap() != b.Unmap()
 }

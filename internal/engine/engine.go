@@ -1,9 +1,11 @@
 // Package engine runs mappings: a local socks5 / http / mixed listener whose
-// every connection goes out through one node.
+// every connection goes out through one node, and whose UDP does too where
+// the mapping says so.
 //
 // It uses mihomo's outbound adapters and its local listeners, and nothing of
-// its tunnel, rules, DNS hijacking or TUN: the app opens ports and takes over
-// no other traffic.
+// its tunnel, rules, DNS or TUN: the app opens ports and takes over no other
+// traffic. SOCKS5 it answers itself (socks.go), for what mihomo's listeners
+// do with UDP ASSOCIATE; a port's UDP is relayed by udp.go.
 package engine
 
 import (

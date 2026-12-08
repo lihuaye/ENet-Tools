@@ -75,6 +75,11 @@ type Mapping struct {
 	// local network, which needs Auth.
 	Listen string `json:"listen"`
 	Auth   *Auth  `json:"auth,omitempty"`
+	// UDP says that the port relays UDP too, through the node: what a
+	// SOCKS5 client asks for with UDP ASSOCIATE (a browser's WebRTC). Off,
+	// as it is for a port made before there was the choice, the port
+	// refuses the request; HTTP has no UDP.
+	UDP bool `json:"udp,omitempty"`
 	// Enabled says whether it should run; a stopped mapping keeps its port.
 	Enabled bool `json:"enabled"`
 }
@@ -86,6 +91,8 @@ type Settings struct {
 	PortTo        int       `json:"portTo"`
 	DefaultType   ProxyType `json:"defaultType"`
 	DefaultListen string    `json:"defaultListen"`
+	// DefaultUDP is whether a new port relays UDP.
+	DefaultUDP bool `json:"defaultUDP,omitempty"`
 	// Autostart starts the enabled mappings when the app starts.
 	Autostart bool   `json:"autostart"`
 	TestURL   string `json:"testURL"`

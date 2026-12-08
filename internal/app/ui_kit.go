@@ -285,11 +285,17 @@ func (a *app) portPill(m model.Mapping) {
 	ui.Dynamic(func() {
 		st, err := a.state(m)
 		tip := stateText(st) + "：" + proxyURL(m)
+		kind := typeLabel(m.Type)
+		if m.UDP {
+			// Said here: the column that says it goes first in a narrow window.
+			tip += "，转发 UDP"
+			kind += "，转发 UDP"
+		}
 		if err != nil {
 			tip = stateText(st) + "：" + err.Error()
 		}
 		ui.Row().Style(pillStyle).Tooltip(tip).
-			Label(fmt.Sprintf("端口 %d，%s，%s", m.Port, typeLabel(m.Type), stateText(st))).
+			Label(fmt.Sprintf("端口 %d，%s，%s", m.Port, kind, stateText(st))).
 			Children(func() {
 				statusDot(st)
 				ui.Text(fmt.Sprint(m.Port)).Style(portNum)

@@ -43,10 +43,13 @@ type app struct {
 	// refreshing holds the subscriptions being fetched.
 	refreshing *ui.Set[string]
 	// delays are the nodes' last speed tests, by node, and testing the
-	// nodes being tested; exits are the ports' exits, by port, and
-	// exitChecking the ports being asked. Kept in memory only.
+	// nodes being tested; udps are their last UDP checks, and udpChecking
+	// the nodes whose UDP is being tried; exits are the ports' exits, by
+	// port, and exitChecking the ports being asked. Kept in memory only.
 	delays       *ui.Signal[map[string]delay]
 	testing      *ui.Set[string]
+	udps         *ui.Signal[map[string]udpCheck]
+	udpChecking  *ui.Set[string]
 	exits        *ui.Signal[map[int]exit]
 	exitChecking *ui.Set[int]
 	// activity is what each port carries now, by port, the idle ones left
@@ -116,6 +119,8 @@ func newApp() *app {
 		refreshing:   ui.NewSet[string](),
 		delays:       ui.NewSignalFunc(map[string]delay{}, nil),
 		testing:      ui.NewSet[string](),
+		udps:         ui.NewSignalFunc(map[string]udpCheck{}, nil),
+		udpChecking:  ui.NewSet[string](),
 		exits:        ui.NewSignalFunc(map[int]exit{}, nil),
 		exitChecking: ui.NewSet[int](),
 		activity:     ui.NewSignalFunc(map[int]activity{}, func(x, y map[int]activity) bool { return maps.Equal(x, y) }),

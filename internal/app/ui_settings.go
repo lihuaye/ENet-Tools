@@ -120,6 +120,7 @@ func (a *app) settingsPage() {
 	st := a.settings.Peek()
 	from, to := ui.NewSignal(strconv.Itoa(st.PortFrom)), ui.NewSignal(strconv.Itoa(st.PortTo))
 	typ := ui.NewSignal(max(0, indexType(st.DefaultType)))
+	udp := ui.NewSignal(st.DefaultUDP)
 	auto := ui.NewSignal(st.Autostart)
 	look := ui.NewSignal(max(0, indexOfString(appearances, st.Appearance)))
 	trayDown, trayUp := ui.NewSignal(st.TrayDown), ui.NewSignal(st.TrayUp)
@@ -157,6 +158,7 @@ func (a *app) settingsPage() {
 		set(func(s *model.Settings) { s.PortFrom, s.PortTo = f, t })
 	})
 	ui.Watch(typ.Get, func(v, _ int) { set(func(s *model.Settings) { s.DefaultType = proxyTypes[v] }) })
+	ui.Watch(udp.Get, func(v, _ bool) { set(func(s *model.Settings) { s.DefaultUDP = v }) })
 	ui.Watch(auto.Get, func(v, _ bool) { set(func(s *model.Settings) { s.Autostart = v }) })
 	ui.Watch(look.Get, func(v, _ int) { set(func(s *model.Settings) { s.Appearance = appearances[v] }) })
 	ui.Watch(trayDown.Get, func(v, _ bool) { set(func(s *model.Settings) { s.TrayDown = v }) })
@@ -235,6 +237,7 @@ func (a *app) settingsPage() {
 				setting("默认类型", "Mixed 同时支持 SOCKS5 和 HTTP，一般选它。", nil, func() {
 					ui.Segmented(typ, "Mixed", "SOCKS5", "HTTP").Label("默认代理类型")
 				}),
+				setting("默认转发 UDP", "新端口是否也转发 UDP（如浏览器的 WebRTC），创建时可以更改；已有的端口不受影响。", nil, toggle(udp, "默认转发 UDP")),
 			)
 			group("测速",
 				setting("测速地址", "测速时经节点请求这个地址，计算从连接到收到回应的时间。", urlError, func() {

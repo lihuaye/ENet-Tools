@@ -216,7 +216,8 @@ func (a *app) reconcile() {
 }
 
 // routeNote says, for the log, which node a port opened on, through which
-// nodes, and that it listens beyond this computer when it does.
+// nodes, and that it listens beyond this computer or relays UDP when it
+// does.
 func routeNote(m model.Mapping, n model.Node, via []model.Node) string {
 	note := "节点 "
 	for _, v := range slices.Backward(via) {
@@ -225,6 +226,9 @@ func routeNote(m model.Mapping, n model.Node, via []model.Node) string {
 	note += n.Name
 	if m.Listen != loopback {
 		note += "，监听局域网"
+	}
+	if m.UDP {
+		note += "，转发 UDP"
 	}
 	return note
 }
@@ -360,7 +364,7 @@ type plan struct {
 	err     error
 }
 
-func (a *app) planBatch(ids []string, typ model.ProxyType, from int) plan {
+func (a *app) planBatch(ids []string, typ model.ProxyType, udp bool, from int) plan {
 	var p plan
 	taken := a.taken(0)
 	c := a.checker()
@@ -378,7 +382,7 @@ func (a *app) planBatch(ids []string, typ model.ProxyType, from int) plan {
 		}
 		taken[port] = id
 		next = port + 1
-		p.maps = append(p.maps, model.Mapping{Port: port, Type: typ, NodeID: id, Listen: loopback, Enabled: true})
+		p.maps = append(p.maps, model.Mapping{Port: port, Type: typ, NodeID: id, Listen: loopback, UDP: udp && typ != model.HTTP, Enabled: true})
 	}
 	return p
 }

@@ -69,7 +69,7 @@ func TestLogLevelInSettings(t *testing.T) {
 	tt := tester(a)
 	defer tt.Close()
 
-	must(t, tt.Click("日志级别"))
+	clickBelow(t, tt, "日志级别")
 	must(t, tt.Click("警告"))
 	if a.settings.Peek().LogLevel != "warning" || logs.Default().Level() != logs.Warning {
 		t.Errorf("settings %q, the log at %s", a.settings.Peek().LogLevel, logs.Default().Level())
@@ -89,7 +89,7 @@ func TestSettingsOpensLogFolder(t *testing.T) {
 	tt := tester(a)
 	defer tt.Close()
 
-	must(t, tt.Click("打开日志目录"))
+	clickBelow(t, tt, "打开日志目录")
 	if len(opened) != 1 || opened[0] != a.logDir {
 		t.Errorf("opened %q; want %q", opened, a.logDir)
 	}

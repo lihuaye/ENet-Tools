@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -22,8 +23,6 @@ import (
 	authStore "github.com/metacubex/mihomo/listener/auth"
 	LC "github.com/metacubex/mihomo/listener/config"
 	mhttp "github.com/metacubex/mihomo/listener/http"
-	"github.com/metacubex/mihomo/listener/mixed"
-	"github.com/metacubex/mihomo/listener/socks"
 	"github.com/metacubex/mihomo/log"
 	"github.com/metacubex/sing/common"
 	"github.com/metacubex/sing/common/bufio"
@@ -95,24 +94,44 @@ func (*Mihomo) Start(m model.Mapping, n model.Node, via ...model.Node) (Running,
 	// Named additions mark the listener as not the default one, which also
 	// keeps it out of those global filters.
 	adds := []inbound.Addition{inbound.WithInName(fmt.Sprintf("port-%d", m.Port)), inbound.WithSpecialRules("")}
-	lc := inbound.NewListenConfig()
 
-	var ln C.Listener
-	switch m.Type {
-	case model.Mixed:
-		ln, err = mixed.NewWithConfig(cfg, lc, t, adds...)
-	case model.SOCKS5:
-		ln, err = socks.NewWithConfig(cfg, lc, t, adds...)
-	case model.HTTP:
-		ln, err = mhttp.NewWithConfig(cfg, lc, t, adds...)
-	}
-	if err != nil {
+	failed := func(err error, what string) (Running, error) {
 		t.closeProxies()
 		if addrInUse(err) {
-			return nil, fmt.Errorf("%w：%s", ErrPortInUse, addr)
+			return nil, fmt.Errorf("%w：%s%s", ErrPortInUse, addr, what)
 		}
 		return nil, err
 	}
+	// HTTP has no UDP, and its listener stays mihomo's.
+	if m.Type == model.HTTP {
+		ln, err := mhttp.NewWithConfig(cfg, inbound.NewListenConfig(), t, adds...)
+		if err != nil {
+			return failed(err, "")
+		}
+		return &running{ln: ln, tunnel: t}, nil
+	}
+	ln, err := listen(addr)
+	if err != nil {
+		return failed(err, "")
+	}
+	host, port, _ := net.SplitHostPort(ln.Address())
+	t.port, _ = strconv.Atoi(port)
+	switch {
+	case !m.UDP:
+		t.udpOff = "这个端口没有开启「转发 UDP」"
+	case !proxy.SupportUDP():
+		// Said here, once for the port, and not again at each request.
+		logs.Warnf("端口 %d 开启了「转发 UDP」，但节点 %s 不支持 UDP：UDP 请求会被拒绝", t.port, n.Name)
+	default:
+		// On the number the port has, which for a port given none is the
+		// one the system gave its TCP side.
+		if t.udp, err = newUDPRelay(t, net.JoinHostPort(host, port), adds); err != nil {
+			_ = ln.Close()
+			return failed(err, "（UDP）")
+		}
+		go t.udp.serve()
+	}
+	go ln.accept(t, m.Type == model.Mixed, cfg.AuthStore, adds)
 	return &running{ln: ln, tunnel: t}, nil
 }
 
@@ -173,6 +192,9 @@ func (r *running) Stop() error {
 	var err error
 	r.once.Do(func() {
 		err = r.ln.Close()
+		if r.tunnel.udp != nil {
+			r.tunnel.udp.close()
+		}
 		r.tunnel.closeAll()
 		r.tunnel.closeProxies()
 	})
@@ -189,6 +211,17 @@ type tunnel struct {
 	// using is what the log calls the way out: the node, after the nodes
 	// it is reached through.
 	using string
+	// port is the port's number, for the log.
+	port int
+	// udp is the port's UDP relay: nil for a port that relays none, whose
+	// UDP requests are refused. udpOff says why, for a port the user left
+	// UDP off on, and refused that it was said.
+	udp     *udpRelay
+	udpOff  string
+	refused sync.Once
+	// names are the hosts in UDP packets' destinations, as the node's end
+	// resolved them.
+	names names
 
 	mu     sync.Mutex
 	conns  map[net.Conn]struct{}
@@ -461,8 +494,8 @@ func lasted(d time.Duration) string {
 	return fmt.Sprintf("%.1f 秒", d.Seconds())
 }
 
-// HandleUDPPacket drops UDP: browsers send what they need over TCP, and
-// WebRTC is the fingerprint browser's to handle.
+// HandleUDPPacket is never called: none of mihomo's listeners the engine
+// opens reads UDP. A port's UDP is read by its own relay (udpRelay).
 func (t *tunnel) HandleUDPPacket(packet C.UDPPacket, _ *C.Metadata) { packet.Drop() }
 
 func (t *tunnel) NatTable() C.NatTable { return nil }

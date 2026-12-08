@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"image/png"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -29,8 +30,9 @@ func swap[T any](p *T, v T) func() {
 // fakeEngine opens nothing: it records which ports are open, and on what.
 type fakeEngine struct {
 	open map[int]model.Node
-	via  map[int][]model.Node // what each open port's node is reached through
-	fail map[int]error        // ports that will not open, and why
+	via  map[int][]model.Node  // what each open port's node is reached through
+	as   map[int]model.Mapping // the mapping each open port was opened as
+	fail map[int]error         // ports that will not open, and why
 	// carried is what each open port says it has carried, set by a test.
 	carried map[int]engine.Stats
 }
@@ -53,13 +55,14 @@ func (e *fakeEngine) start(m model.Mapping, n model.Node, via ...model.Node) (en
 	}
 	e.open[m.Port] = n
 	e.via[m.Port] = via
+	e.as[m.Port] = m
 	return fakeRunning{e, m.Port}, nil
 }
 
 // fakes swaps the engine and the port probe (busy are the ports other
 // programs hold) and returns the engine, and what puts them back.
 func fakes(busy ...int) (*fakeEngine, func()) {
-	e := &fakeEngine{open: map[int]model.Node{}, via: map[int][]model.Node{}, fail: map[int]error{}, carried: map[int]engine.Stats{}}
+	e := &fakeEngine{open: map[int]model.Node{}, via: map[int][]model.Node{}, as: map[int]model.Mapping{}, fail: map[int]error{}, carried: map[int]engine.Stats{}}
 	undoStart := swap(&startPort, e.start)
 	undoProbe := swap(&probePort, func(port int) error {
 		if slices.Contains(busy, port) {
@@ -76,6 +79,10 @@ func fakes(busy ...int) (*fakeEngine, func()) {
 	})
 	undoExit := swap(&lookupExit, func(context.Context, string) (probe.Exit, error) {
 		return probe.Exit{IP: "203.0.113.1", Country: "JP"}, nil
+	})
+	// A node's UDP comes out where its port does.
+	undoUDP := swap(&measureUDP, func(context.Context, model.Node, []model.Node) (netip.Addr, error) {
+		return netip.MustParseAddr("203.0.113.1"), nil
 	})
 	// Work done off the main thread runs at once, so that its result is
 	// posted before the next frame.
@@ -95,6 +102,7 @@ func fakes(busy ...int) (*fakeEngine, func()) {
 		undoLook()
 		undoDelay()
 		undoExit()
+		undoUDP()
 		undoBackground()
 		undoOpen()
 		undoClip()
@@ -147,6 +155,22 @@ func frame(t *testing.T, tt *ui.Tester, name string) {
 	if err := png.Encode(f, tt.Image()); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// clickBelow clicks the element labeled label on a page longer than the
+// window, scrolling the page down to it: the settings page has more rows
+// than fit.
+func clickBelow(t *testing.T, tt *ui.Tester, label string) {
+	t.Helper()
+	err := tt.Click(label)
+	for range 20 {
+		if err == nil {
+			return
+		}
+		tt.Scroll(ui.Point{X: 700, Y: 400}, 0, 120)
+		err = tt.Click(label)
+	}
+	t.Fatal(err)
 }
 
 func must(t *testing.T, err error) {

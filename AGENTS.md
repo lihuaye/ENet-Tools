@@ -6,13 +6,20 @@ ENet Tools turns proxy nodes (anytls, vless, hysteria2 …) into local SOCKS5 / 
 
 - **No VPN function.** No TUN, no system proxy, no admin rights. Non-test code must not link a TUN implementation: `go list -deps ./... | grep -E 'sing_tun|sing-tun|listener/tun|/tun$'` lists only `wireguard-go/tun`: in Mihomo's fork it holds just the `Device` interface and its event constants, no code that creates a TUN; Mihomo's WireGuard outbound implements that interface with an in-memory network stack. Test checks both on every push and pull request, for amd64 and arm64: that list, and that the package imports only `errors` and `os`. A plain `grep tun` also matches `tunnel`, `kcptun` and `stun`, which are not TUN.
 - **A port never moves on its own.** A browser profile holds it: a refresh that loses a node, or a port taken at start, marks the mapping; only the user changes its port.
-- **No port beyond this computer without a user name and password.** The engine refuses it; keep it so.
+- **No port beyond this computer without a user name and password.** The engine refuses it; keep it so. SOCKS5's UDP packets carry neither: a port's UDP relay takes them only from an address with an association open, asked for over TCP, past the password.
+- **No name resolved on this computer.** A destination goes to the node as the browser gave it. Mihomo's UDP takes addresses alone and would ask this computer's DNS: a host name in a UDP packet is resolved through the node instead (`internal/engine/names.go`).
 - **No data file written but through `internal/store`**, which writes atomically and keeps a `.bak`. The log is no data file: `internal/logs` appends to it, in the system's directory for logs, not the data directory.
 - **No secret in the log.** Name the node, the port or the subscription; never record a node's config, a port's password or a subscription's address. An error that may quote an address goes through `logs.WithoutURL`.
 
 ## MyGo
 
 Follow the `mygo-maintenance` skill in `.agents/skills/` (`go tool mygo install-skills` installs it; run it again after upgrading MyGo). Check an API against the pinned MyGo source before using it: v1.0's signals differ from v0.11's immediate mode.
+
+## UDP
+
+A SOCKS5 or mixed port relays UDP when its mapping says so (`Mapping.UDP`, off unless the user turns it on), on the port's own number. Otherwise, and when its node carries no UDP, it answers UDP ASSOCIATE with "command not supported", so a fingerprint browser knows. Mihomo's listeners answer yes to every one and name a relay that may not be there, which is why the engine answers SOCKS5 itself (`internal/engine/socks.go`).
+
+A node's UDP is tried with the speed test: a STUN request through the node (`UDPExit`), which also says where its UDP comes out. The result only advises: the user may turn UDP on for any node.
 
 ## Upgrades
 
@@ -34,6 +41,7 @@ Where we differ, on purpose: `mygo.json` instead of `mygo.config.ts` (no JavaScr
 `internal/logs` works as Mihomo's log does: the levels `debug`, `info`, `warning`, `error` and `silent`, one of them the least recorded (the user's choice, Mihomo's `log-level`), and lines in the form Mihomo prints. Record with `logs.Infof` and its siblings, never `log.Printf` or `fmt.Print`: a packaged app's standard error goes nowhere.
 
 - A connection is recorded as Mihomo's tunnel records its own: made at info, a dial that fails as a warning. What Mihomo itself says is passed on at its level.
+- UDP is recorded as connections are: each of a client's sockets as it first sends, at info, and a node that will not take it as a warning. One that ends with nothing come back is recorded too.
 - A connection that ends with nothing come back is recorded too, which Mihomo's tunnel does not do: with most protocols it is the only sign of a destination the node could not reach. A warning when the node's side ended it, info when the client gave up, nothing for a connection the client sent nothing on (browsers open those ahead of need).
 - What the app does to a port or a subscription is info; what the user must fix is a warning or an error; what comes by the hundred (speed tests) is debug.
 - Something that repeats while nothing changes (a port that will not open, tried on every change) is recorded once.
