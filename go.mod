@@ -3,7 +3,7 @@ module enet-tools
 go 1.27.4
 
 require (
-	github.com/egoist/mygo v1.0.0-beta.7
+	github.com/egoist/mygo v1.0.0-beta.8
 	github.com/makiuchi-d/gozxing v0.1.1
 	github.com/metacubex/mihomo v1.19.34
 	github.com/metacubex/sing v0.5.9
