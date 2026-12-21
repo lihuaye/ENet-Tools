@@ -3,13 +3,13 @@ module enet-tools
 go 1.27.4
 
 require (
-	github.com/egoist/mygo v1.0.0-beta.7
+	github.com/egoist/mygo v1.0.0-beta.14
 	github.com/makiuchi-d/gozxing v0.1.1
 	github.com/metacubex/mihomo v1.19.34
 	github.com/metacubex/sing v0.5.9
 	go.yaml.in/yaml/v3 v3.0.5
 	golang.org/x/net v0.59.0
-	golang.org/x/sys v0.48.0
+	golang.org/x/sys v0.50.0
 )
 
 require (
